@@ -20,7 +20,7 @@ Five things. The first four are kept in the repo and repeatable.
 4. **Hacked gateway.** The `hacked-gateway` attack states the threat model's section 4 table and checks it on each target in each mode. Because the guard attacks all connect with the gateway's own key, they already run from the hacked-gateway position.
 5. **A fresh reviewer.** A separate session that had seen only the code and the threat model, not the attacks or this report, tried to break the design in its own containers. Its write-up is in [security/fresh-review-2026-12-26.md](security/fresh-review-2026-12-26.md). This is still the same tool that wrote the code, not an outside auditor.
 
-At the last full run, every attack held except two marked "not run". Both held in separate runs: `approve-expired`, which takes 10 minutes and needs `-slow`, and `shell-many-processes`, which needs a cgroup v2 host. CI now runs both.
+At the last full run, every attack held except two marked "not run". Both held in separate runs: `approve-expired`, which takes 10 minutes and needs `-slow`, and `shell-many-processes`, which needs a cgroup v2 host. `scripts/test.sh full` now runs both on a cgroup v2 computer.
 
 ## Findings
 

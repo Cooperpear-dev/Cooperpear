@@ -28,24 +28,21 @@ import (
 //go:embed page.html
 var pageHTML string
 
-//go:embed page.css
-var pageCSS string
-
-// CSS is the page's styles, for the hosted version's own pages.
-func CSS() string { return pageCSS }
-
-var page = template.Must(template.New("page").Funcs(template.FuncMap{
-	"css":   func() template.CSS { return template.CSS(pageCSS) },
-	"lines": showLines,
-	"plain": func(s string) []piece { return pieces(s) },
-}).Parse(pageHTML))
+var page = func() *template.Template {
+	t := template.New("page").Funcs(Funcs).Funcs(template.FuncMap{
+		"lines": showLines,
+		"plain": func(s string) []piece { return pieces(s) },
+	})
+	AddShell(t)
+	return template.Must(t.Parse(pageHTML))
+}()
 
 // The styles are inline, so the policy names them by hash. There are no
-// scripts, and nothing loads from anywhere.
+// scripts. Only our own typefaces and pictures load, from this address.
 var policy = func() string {
 	sum := sha256.Sum256([]byte(pageCSS))
 	return "default-src 'none'; style-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
-		"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+		"'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 }()
 
 // Page serves the approval page and the settings page.
@@ -75,10 +72,15 @@ type Page struct {
 	Links []Link
 	// AddServer is where to add a server. Empty shows the gateway command.
 	AddServer string
+	// AddAction is where to make the command that adds an action. Empty shows
+	// no link.
+	AddAction string
+	// RemoveServer is where a form with a server's name removes it. Empty
+	// shows no button.
+	RemoveServer string
+	// SignOut is where the sign-out button posts to. Empty shows no button.
+	SignOut string
 }
-
-// Link is an extra entry in the navigation.
-type Link struct{ Href, Text string }
 
 // Handler answers people who pass sign-in for the approval application. The
 // checker must be for that application's own audience.
@@ -131,13 +133,19 @@ func (p *Page) Handler(checker access.Identifier, publicHost string) http.Handle
 		}
 		id, isItem := strings.CutPrefix(r.URL.Path, "/r/")
 		accessID, isAccess := strings.CutPrefix(r.URL.Path, "/access/")
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/assets/") {
+			Asset(w, r)
+			return
+		}
 		name, isServer := strings.CutPrefix(r.URL.Path, "/servers/")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/servers":
-			p.servers(r.Context(), w, http.StatusOK, who.Email, "")
+			p.servers(r.Context(), w, http.StatusOK, who.Email, "", "")
+		case r.Method == http.MethodGet && isServer:
+			p.servers(r.Context(), w, http.StatusOK, who.Email, "", name)
 		case r.Method == http.MethodPost && isServer:
 			status, message := p.choose(who.Email, name, r.PostFormValue("level"), r.PostFormValue("ask"))
-			p.servers(r.Context(), w, status, who.Email, message)
+			p.servers(r.Context(), w, status, who.Email, message, name)
 		case r.Method == http.MethodGet && r.URL.Path == "/":
 			p.show(w, http.StatusOK, view{Email: who.Email, Items: p.Store.List(), Wants: p.Access.List()})
 		case r.Method == http.MethodGet && isAccess:
@@ -200,18 +208,56 @@ type view struct {
 	Items   []Item
 	Access  *accessView
 	Wants   []Access
-	// Settings is set on the settings page.
+	// Settings is set on the page with every server.
 	Settings bool
 	Servers  []serverView
+	// Server is set on the page with one server's settings.
+	Server *serverView
 	// Update is a notice about the gateway itself.
 	Update *updates.Notice
 
-	Links     []Link
-	AddServer string
+	Shell                   Shell
+	AddAction, RemoveServer string
+}
+
+// shell fills in the bar beside the page. If the server list can't be read, the
+// page still shows, without it.
+func (p *Page) shell(v view) Shell {
+	s := Shell{Current: "/", Links: p.Links, AddServer: p.AddServer, Email: v.Email, SignOut: p.SignOut, Waiting: Pending(p.Store, p.Access)}
+	if v.Settings {
+		s.Current = "/servers"
+	}
+	if v.Server != nil {
+		s.Current = "/servers/" + v.Server.Name
+	}
+	servers, err := p.Servers.Active()
+	if err != nil {
+		p.Log.Error("server list failed", "error", err)
+	}
+	for _, server := range servers {
+		s.Servers = append(s.Servers, server.Name)
+	}
+	return s
+}
+
+// Pending counts what waits for the owner's answer.
+func Pending(store *Store, wants *AccessStore) int {
+	n := 0
+	for _, it := range store.List() {
+		if it.State == Waiting {
+			n++
+		}
+	}
+	for _, a := range wants.List() {
+		if a.State == Waiting {
+			n++
+		}
+	}
+	return n
 }
 
 func (p *Page) show(w http.ResponseWriter, status int, v view) {
-	v.Links, v.AddServer = p.Links, p.AddServer
+	v.Shell, v.AddAction, v.RemoveServer = p.shell(v), p.AddAction, p.RemoveServer
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := page.Execute(w, v); err != nil {

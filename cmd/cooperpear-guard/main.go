@@ -29,6 +29,10 @@ const usage = `Usage: cooperpear-guard COMMAND
   allow [-folder PATH] [-log UNIT]
             let the gateway read a folder, or a systemd unit's log, such as
             nginx.service. Repeat a flag to add several (root)
+  allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] -- PROGRAM [ARGUMENT...]
+            let Claude ask to run this one program, with exactly these
+            arguments. PROGRAM is a full path. -sudo runs it as root. Set
+            -timeout for one that needs more than 45 seconds (root)
   apply     check the policy after you edit it, and update the sudo rules (root)
   update    get the latest release, check its signature and upgrade to it (root)
   auto-update on|off
@@ -155,6 +159,7 @@ func installer(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flags.BoolVar(&o.Yes, "yes", false, "")
+	var action guard.Action
 	unattended := false
 	run := guardinstall.Apply
 	switch command {
@@ -162,6 +167,7 @@ func installer(command string, args []string) error {
 		flags.StringVar(&o.From, "from", "", "")
 		flags.StringVar(&o.Key, "key", "", "")
 		flags.StringVar(&o.Limit, "limit", "", "")
+		flags.BoolVar(&o.Enrol, "enrol", false, "") // For add.sh.
 		run = guardinstall.Install
 	case "update":
 		flags.BoolVar(&unattended, "unattended", false, "") // For the timer.
@@ -178,6 +184,10 @@ func installer(command string, args []string) error {
 		}
 		flags.Func("folder", "", add(&o.Folders))
 		flags.Func("log", "", add(&o.Logs))
+		flags.StringVar(&action.Name, "action", "", "")
+		flags.StringVar(&action.Title, "title", "", "")
+		flags.BoolVar(&action.Sudo, "sudo", false, "")
+		flags.IntVar(&action.TimeoutSeconds, "timeout", 0, "")
 		run = guardinstall.Allow
 	case "uninstall":
 		flags.BoolVar(&o.KeepLogs, "keep-logs", false, "")
@@ -204,6 +214,22 @@ func installer(command string, args []string) error {
 		}
 		if err := flags.Parse(flags.Args()[1:]); err != nil {
 			return err
+		}
+	}
+	if command == "allow" {
+		if action.Name != "" {
+			// Without the --, a flag typed after the program would become one
+			// of its arguments.
+			n := len(args) - flags.NArg()
+			if flags.NArg() == 0 || n == 0 || args[n-1] != "--" {
+				return fmt.Errorf("put -- and then the program last: cooperpear-guard allow -action NAME -title 'TITLE' -- /full/path")
+			}
+			action.Argv = flags.Args()
+			o.Action = &action
+			return run(o, os.Stdin, os.Stdout)
+		}
+		if action.Title != "" || action.Sudo || action.TimeoutSeconds != 0 {
+			return fmt.Errorf("-title, -sudo and -timeout need -action NAME")
 		}
 	}
 	if flags.NArg() > 0 {

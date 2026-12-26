@@ -202,7 +202,7 @@ The gateway never retries. If no valid reply comes back, it tells Claude that th
 
 ## Access settings
 
-Open **Servers** on the approval page, at `https://approve.example.com/servers`. Choose a level for each server and press **Save**. It applies at once, and stops a running call it no longer allows. A job already running on the server carries on.
+Open **Servers** on the approval page, at `https://approve.example.com/servers`. Open a server, choose a level and press **Save**. It applies at once, and stops a running call it no longer allows. A job already running on the server carries on.
 
 | Level | Claude can |
 | --- | --- |

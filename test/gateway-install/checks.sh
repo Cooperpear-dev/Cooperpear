@@ -82,7 +82,7 @@ check "the service runs with sessions on" systemctl is-active cooperpear-gateway
 # The command it prints must work as it stands.
 cp /src/cooperpear-guard /root/cooperpear-guard
 line=$(cooperpear-gateway server invite | grep 'cooperpear-guard install' | sed 's/^ *sudo //')
-out=$(cd /root && eval "printf '2\nno\n' | $line" 2>&1); grep -q '"mode": "allowlist"' <<<"$out" && grep -q 'nothing was changed' <<<"$out" && [ ! -e /etc/cooperpear ] && pass "the guard's installer asks for the limit" || fail "the guard's installer asks for the limit" "$(tail -8 <<<"$out")"
+out=$(cd /root && eval "printf '2\nshow\nno\n' | $line" 2>&1); grep -q 'up to this limit: allowlist' <<<"$out" && grep -q '"mode": "allowlist"' <<<"$out" && grep -q 'nothing was changed' <<<"$out" && [ ! -e /etc/cooperpear ] && pass "the guard's installer asks for the limit" || fail "the guard's installer asks for the limit" "$(tail -8 <<<"$out")"
 out=$(cd /root && eval "$line -yes -limit shell" 2>&1) && pass "the printed command installs the guard" || fail "the printed command installs the guard" "$out"
 grep -Eq 'server add -fingerprint SHA256:[A-Za-z0-9+/]{43} NAME ADDRESS' <<<"$out" && pass "the guard prints the way back" || fail "the guard prints the way back" "$(tail -8 <<<"$out")"
 cooperpear-guard uninstall -yes >/dev/null 2>&1

@@ -41,4 +41,4 @@ Versions are pinned in `scans/scan.sh`. Findings we accept are in `scans/accepte
 
 - Approvals behind the real Cloudflare Access.
 - The full hacked gateway test and the review by a fresh agent. They come once the build is finished.
-- The process limit in shell mode, on a computer that still uses cgroup v1. The lab cannot enforce a limit there, so `shell-many-processes` says `not run`. It held on cgroup v2, which CI uses.
+- The process limit in shell mode, on a computer that still uses cgroup v1. The lab cannot enforce a limit there, so `shell-many-processes` says `not run`. It held on cgroup v2, on GitHub's machines, on 26 December 2026.

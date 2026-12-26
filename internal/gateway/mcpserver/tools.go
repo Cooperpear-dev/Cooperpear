@@ -159,12 +159,18 @@ func (g *Gateway) server(who access.Identity) *mcp.Server {
 			return in.Server, protocol.Request{Op: protocol.OpJobOutput, Job: in.Job, Offset: in.Offset, Limit: in.Limit}
 		})
 	if g.canAsk() {
-		mcp.AddTool(s, &mcp.Tool{Name: "request_access", Title: "Request access",
+		tool := &mcp.Tool{Name: "request_access", Title: "Request access",
 			Annotations: &mcp.ToolAnnotations{Title: "Request access", DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true)},
-			Description: "Ask the server's owner for more access. They get an email and decide on a page of their own. This changes nothing by itself."},
-			func(ctx context.Context, _ *mcp.CallToolRequest, in accessInput) (*mcp.CallToolResult, any, error) {
+			Description: "Ask the server's owner for more access. They get an email and decide on a page of their own. This changes nothing by itself."}
+		if g.Ceiling == "" || g.Ceiling == settings.Shell {
+			mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in accessInput) (*mcp.CallToolResult, any, error) {
 				return g.requestAccess(ctx, who, in), nil, nil
 			})
+		} else {
+			mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in accessCeilingInput) (*mcp.CallToolResult, any, error) {
+				return g.requestAccess(ctx, who, accessInput(in)), nil, nil
+			})
+		}
 	}
 	return s
 }

@@ -28,7 +28,7 @@ type Approvals struct {
 	// Access holds requests for more access.
 	Access *approvals.AccessStore
 	// Email tells the owner about one. It is nil when email isn't set up.
-	Email func(ctx context.Context, subject, text, html string) error
+	Email func(ctx context.Context, a approvals.Access, link string) error
 }
 
 func (a approvalInput) approvalID() string { return a.Approval }

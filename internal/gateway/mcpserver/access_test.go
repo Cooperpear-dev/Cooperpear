@@ -3,6 +3,8 @@
 package mcpserver
 
 import (
+	"cooperpear/internal/gateway/approvals"
+
 	"context"
 	"errors"
 	"net/url"
@@ -24,7 +26,8 @@ type accessRig struct {
 
 func newAccessRig(t *testing.T) accessRig {
 	r := accessRig{newApprovalRig(t), &[]mail{}}
-	r.g.Approvals.Email = func(_ context.Context, subject, text, html string) error {
+	r.g.Approvals.Email = func(_ context.Context, a approvals.Access, link string) error {
+		subject, text, html := a.Message(link)
 		*r.mails = append(*r.mails, mail{subject, text, html})
 		return nil
 	}
@@ -133,7 +136,7 @@ func TestAccessForAnHour(t *testing.T) {
 	if out, failed := use(t, s, "run_command", command); failed {
 		t.Fatal(out)
 	}
-	if _, page := r.visit(t, tokenFor(t, pageAud, email), "/servers", "", nil); !strings.Contains(page, "After that it is Look only") {
+	if _, page := r.visit(t, tokenFor(t, pageAud, email), "/servers/web-1", "", nil); !strings.Contains(page, "After that it is Look only") {
 		t.Error(page)
 	}
 	server, err := r.g.Servers.Find("web-1")
@@ -172,8 +175,8 @@ func TestAccessPastTheLimit(t *testing.T) {
 		}
 	}
 	code, page := r.answer(t, path, "always")
-	if code != 200 || !strings.Contains(page, "<code>sudo cooperpear-guard limit shell</code>") ||
-		!strings.Contains(page, "<code>sudo cooperpear-guard allow -folder /srv/new -log a.service -log b.service</code>") || !strings.Contains(page, "Update it first") {
+	if code != 200 || !strings.Contains(page, "<pre>sudo cooperpear-guard limit shell</pre>") ||
+		!strings.Contains(page, "<pre>sudo cooperpear-guard allow -folder /srv/new -log a.service -log b.service</pre>") || !strings.Contains(page, "Update it first") {
 		t.Errorf("%d %s", code, page)
 	}
 	if out, _ := use(t, s, "run_command", map[string]any{"server": "web-1", "command": "id"}); !strings.Contains(out, "denied") {
@@ -275,7 +278,7 @@ func TestAccessWithoutEmail(t *testing.T) {
 	r := newAccessRig(t)
 	s := connect(t, r.rig)
 	r.set(t, "read-only", "")
-	r.g.Approvals.Email = func(context.Context, string, string, string) error { return errors.New("secret detail") }
+	r.g.Approvals.Email = func(context.Context, approvals.Access, string) error { return errors.New("secret detail") }
 	out, failed := use(t, s, "request_access", map[string]any{"server": "web-1", "access": "shell", "reason": "x"})
 	if failed || !strings.Contains(out, "not been emailed") || strings.Contains(out, "secret detail") {
 		t.Error(out)

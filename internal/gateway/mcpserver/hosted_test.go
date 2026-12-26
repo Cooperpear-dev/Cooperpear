@@ -22,7 +22,6 @@ func TestCeiling(t *testing.T) {
 	defer func() { info = nil }()
 	r := newApprovalRig(t)
 	r.g.Ceiling = settings.Allowlist
-	r.g.Approvals.Access = nil // The hosted version doesn't offer requests yet.
 	r.set(t, "shell", "")
 	r.ran()
 	s := connect(t, r.rig)
@@ -37,7 +36,7 @@ func TestCeiling(t *testing.T) {
 			t.Errorf("%s", text)
 		}
 	}
-	if len(tools.Tools) != 8 {
+	if len(tools.Tools) != 9 {
 		t.Errorf("%d tools", len(tools.Tools))
 	}
 	// The ceiling holds under the tools too.

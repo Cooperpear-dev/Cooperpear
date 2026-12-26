@@ -67,6 +67,32 @@ for bad in "-folder /" "-folder /srv/none" "-folder /root/.ssh" "-log *.service"
 done
 su -s /bin/sh cooperpear -c '/usr/local/bin/cooperpear-guard allow -folder /srv -yes || sudo -n /usr/local/bin/cooperpear-guard allow -folder /srv -yes' >/dev/null 2>&1 && fail "the guard's own user cannot allow a folder" "" || pass "the guard's own user cannot allow a folder"
 
+echo "== allow an action"
+cat > /opt/publish <<'U'
+#!/bin/sh
+echo "published by $(id -un) with $# arguments: $1"
+U
+chmod 755 /opt/publish; cp /opt/publish /srv/more/loose; chmod 777 /srv/more/loose
+add() { cooperpear-guard allow -action publish -title 'Put it live' "$@" 2>&1; }
+out=$(echo no | add -sudo -- /opt/publish 'a  b' '$(id)'); grep -q 'nothing was changed' <<<"$out" && grep -qF '"/opt/publish" "a  b" "$(id)"' <<<"$out" && grep -q 'as root' <<<"$out" && ! grep -q publish /etc/cooperpear/guard.json && pass "allow an action shows it and asks first" || fail "allow an action shows it and asks first" "$out"
+want "an action nobody allowed is refused" '"op":"run_action","action":"publish"' '.error != null'
+out=$(echo yes | add -sudo -- /opt/publish 'a  b' '$(id)') && pass "allow an action" || fail "allow an action" "$out"
+want "the new action works at once, as root, with its arguments untouched" '"op":"run_action","action":"publish"' '.run.output == "published by root with 2 arguments: a  b\n"'
+out=$(add -yes -sudo -- /opt/publish 'a  b' '$(id)'); grep -q 'Nothing to change' <<<"$out" && pass "the same action again changes nothing" || fail "the same action again changes nothing" "$out"
+refuse() {
+  local what=$1 before; shift
+  before=$(sha256sum /etc/cooperpear/guard.json)
+  cooperpear-guard allow -yes "$@" >/dev/null 2>&1 && fail "refuse $what" "" || { [ "$before" = "$(sha256sum /etc/cooperpear/guard.json)" ] && pass "refuse $what" || fail "refuse $what" "the policy changed"; }
+}
+refuse "another action with the same name" -action publish -title T -- /bin/true
+refuse "a program others can change" -action loose -title T -- /srv/more/loose
+refuse "a program that is not there" -action none -title T -- /usr/local/bin/none
+refuse "an action without --" -action a -title T /bin/true
+refuse "an action without a program" -action a -title T --
+refuse "a title without an action" -title T -folder /srv/more
+out=$(echo no | cooperpear-guard allow -action a -title T -sudo -- /bin/sh /srv/more/loose 2>&1); grep -q 'Warning: users other than root can change "/srv/more/loose"' <<<"$out" && pass "warn about a script others can change" || fail "warn about a script others can change" "$out"
+su -s /bin/sh cooperpear -c '/usr/local/bin/cooperpear-guard allow -yes -action a -title T -- /bin/true || sudo -n /usr/local/bin/cooperpear-guard allow -yes -action a -title T -- /bin/true' >/dev/null 2>&1 && fail "the guard's own user cannot allow an action" "" || pass "the guard's own user cannot allow an action"
+
 echo "== limit"
 sum=$(jq -S 'del(.mode)' /etc/cooperpear/guard.json)
 out=$(echo no | cooperpear-guard limit shell 2>&1); grep -q 'nothing was changed' <<<"$out" && [ "$(jq -r .mode /etc/cooperpear/guard.json)" = allowlist ] && pass "limit asks first" || fail "limit asks first" "$out"

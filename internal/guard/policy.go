@@ -37,6 +37,9 @@ const (
 	maxJobSeconds    = 24 * 60 * 60
 	maxSlots         = 16
 	maxOutputBytes   = 100_000
+
+	// DefaultActionSeconds is how long an action may run if it doesn't say.
+	DefaultActionSeconds = maxDirectSeconds
 )
 
 // Policy is what this server allows. Only root can change it.
@@ -176,7 +179,7 @@ func (a *Action) check() error {
 		}
 	}
 	if a.TimeoutSeconds == 0 {
-		a.TimeoutSeconds = maxDirectSeconds
+		a.TimeoutSeconds = DefaultActionSeconds
 	}
 	if a.TimeoutSeconds < 1 || a.TimeoutSeconds > maxJobSeconds {
 		return fmt.Errorf("timeout_seconds must be 1 to %d", maxJobSeconds)

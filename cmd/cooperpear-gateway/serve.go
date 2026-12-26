@@ -106,7 +106,7 @@ func build(c *config.Config, self *targets.Self, logs io.Writer, news *updates.C
 // tellApprovers returns a function that emails each person who can approve. It
 // uses the heartbeat's sender. Each gets their own message, so one address that
 // Cloudflare refuses can't go unnoticed.
-func tellApprovers(h *config.Heartbeat, to []string) (func(ctx context.Context, subject, text, html string) error, error) {
+func tellApprovers(h *config.Heartbeat, to []string) (func(ctx context.Context, a approvals.Access, link string) error, error) {
 	var senders []*email.Sender
 	for _, address := range to {
 		s, err := email.New(h.AccountID, h.TokenFile, h.From, []string{address})
@@ -115,7 +115,8 @@ func tellApprovers(h *config.Heartbeat, to []string) (func(ctx context.Context, 
 		}
 		senders = append(senders, s)
 	}
-	return func(ctx context.Context, subject, text, html string) error {
+	return func(ctx context.Context, a approvals.Access, link string) error {
+		subject, text, html := a.Message(link)
 		errs := make([]error, len(senders))
 		var wg sync.WaitGroup
 		for i, s := range senders {

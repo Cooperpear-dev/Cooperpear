@@ -5,6 +5,7 @@ package approvals
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"cooperpear/internal/gateway/audit"
 	"cooperpear/internal/gateway/settings"
@@ -15,13 +16,20 @@ import (
 type serverView struct {
 	Name   string
 	Levels []levelView
-	Ask    bool
+	// Now is the level that applies.
+	Now levelView
+	Ask bool
 	// Until is set when the level ends by itself, and After names the next one.
 	Until, After string
 	// Limit is the mode in the server's own policy, or empty if it didn't
 	// answer. Raise is the next level above it, or empty if there is none.
 	Limit, Raise settings.Level
 	Update       *updates.Notice
+}
+
+// Quiet reports whether Claude can make changes here without asking.
+func (s serverView) Quiet() bool {
+	return !s.Ask && (s.Now.Value == settings.Allowlist || s.Now.Value == settings.Shell)
 }
 
 type levelView struct {
@@ -37,8 +45,8 @@ var levelText = []levelView{
 	{Value: settings.Shell, Name: "Any command", About: "Also run any command, as a user without admin rights."},
 }
 
-// servers shows the settings page.
-func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, email, message string) {
+// servers shows every server, or the settings of the one called only.
+func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, email, message, only string) {
 	v := view{Email: email, Message: message, Settings: true}
 	servers, err := p.Servers.Active()
 	if err != nil {
@@ -46,6 +54,12 @@ func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, e
 		v.Message = "The gateway could not read its server list."
 		p.show(w, http.StatusInternalServerError, v)
 		return
+	}
+	one := slices.IndexFunc(servers, func(s *targets.Server) bool { return s.Name == only })
+	if one >= 0 {
+		servers = servers[one : one+1]
+	} else if only != "" && message == "" {
+		status, v.Message = http.StatusNotFound, "There is no such server."
 	}
 	if p.GatewayNotice != nil {
 		v.Update = p.GatewayNotice()
@@ -64,6 +78,9 @@ func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, e
 			view.Update = p.GuardNotice(s)
 		}
 		v.Servers = append(v.Servers, view)
+	}
+	if one >= 0 {
+		v.Settings, v.Server = false, &v.Servers[0]
 	}
 	p.show(w, status, v)
 }
@@ -86,6 +103,9 @@ func viewOf(c settings.Choice, limit, ceiling settings.Level) serverView {
 			continue
 		}
 		l.Chosen = l.Value == now
+		if l.Chosen {
+			v.Now = l
+		}
 		l.Blocked = limit != "" && !limit.Covers(l.Value)
 		if l.Blocked && v.Raise == "" {
 			v.Raise = l.Value

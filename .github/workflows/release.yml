@@ -1,24 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Pushing a version tag makes a signed draft release. A person publishes it.
-# docs/RELEASES.md explains.
+# The only thing that runs on GitHub, and only when a person starts it, on a
+# version tag. It signs and makes a draft release. It runs no tests: run
+# scripts/test.sh full first. docs/RELEASES.md explains.
 name: Release
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  test:
-    # Signing writes the repository's name to a public log, so never from a private one.
-    if: github.repository == 'Cooperpear-dev/cooperpear' && !github.event.repository.private
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ci.yml
-
   build:
-    needs: test
+    # Only on a tag, because install.sh wants the tag in the signature. Signing
+    # writes the repository's name to a public log, so never from a private one.
+    if: github.repository == 'Cooperpear-dev/cooperpear' && !github.event.repository.private && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

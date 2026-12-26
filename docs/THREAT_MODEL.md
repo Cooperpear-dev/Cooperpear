@@ -129,7 +129,7 @@ The attacker has root on one target.
 
 **Attacker gets:** whatever the affected part can do. In the gateway, that is case 4. In the installer, it is root on that server. In the guard, it is the guard's user.
 
-**What limits it:** few dependencies, pinned versions with checksums, `govulncheck` in CI, actions pinned to commit hashes, and signed releases that the installer verifies. The guard should use the Go standard library only, unless there is a written reason.
+**What limits it:** few dependencies, pinned versions with checksums, `govulncheck` in the scans, actions pinned to commit hashes, and signed releases that the installer verifies. The guard should use the Go standard library only, unless there is a written reason.
 
 **Our own releases:** automatic updates are off by default. With them on, a server installs a signed release without anyone looking, 3 days after it first sees it. Someone who takes over the GitHub account could use that. The program already on the server does the checking, with the script it came with. See [UPDATES.md](UPDATES.md).
 
@@ -142,6 +142,7 @@ The attacker has root on one target.
 | Policy allows a file with secrets | A built-in deny list and redaction | Neither is complete |
 | `shell` mode turned on for the wrong server | It must be turned on at the target, as root | Nothing after that |
 | A changed host key accepted without checking | Never automatic. Shows old and new fingerprints | You can still say yes |
+| A page or message that gives you a harmful `allow` or `install` command to paste | The server shows the program, its arguments and whether it runs as root, or the gateway's address and the limit, and waits for a yes | It works if you say yes without reading |
 | An allowed script that takes orders from a file others can edit | The installer warns if the script is not owned by root | It cannot judge what a script does |
 | Claude controls a browser signed in to the approval page | The limit on each server | It can approve its own requests and raise its access up to that limit |
 | Asking turned off for a server | It is on until you turn it off, one server at a time | Claude, or text that steers it, can use everything the level allows |

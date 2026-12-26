@@ -81,7 +81,7 @@ func TestLevelCannotPassTheLimit(t *testing.T) {
 	if out, _ := use(t, s, "list_servers", nil); !strings.Contains(out, `"mode":"allowlist"`) {
 		t.Error(out)
 	}
-	_, page := r.visit(t, tokenFor(t, pageAud, email), "/servers", "", nil)
+	_, page := r.visit(t, tokenFor(t, pageAud, email), "/servers/web-1", "", nil)
 	if !strings.Contains(page, "cooperpear-guard limit shell") || strings.Count(page, " disabled") != 1 || !strings.Contains(page, `value="allowlist" checked`) {
 		t.Error(page)
 	}
@@ -152,6 +152,14 @@ func TestSettingsPageRefuses(t *testing.T) {
 		"no such server":     {mine, home, "/servers/web-9", pick("shell", ""), 404},
 		"revoked server":     {mine, home, "/servers/old-1", pick("shell", ""), 404},
 		"looking":            {mine, "", "/servers", nil, 200},
+		"looking at one":     {mine, "", "/servers/web-1", nil, 200},
+		"looking at none":    {mine, "", "/servers/web-9", nil, 404},
+		"at a revoked one":   {mine, "", "/servers/old-1", nil, 404},
+		"level in a link":    {mine, "", "/servers/web-1?level=shell", nil, 200},
+		"a typeface":         {mine, "", "/assets/text.woff2", nil, 200},
+		"no token, typeface": {"", "", "/assets/text.woff2", nil, 403},
+		"the licence file":   {mine, "", "/assets/LICENSES.txt", nil, 404},
+		"out of the folder":  {mine, "", "/assets/..%2fpage.html", nil, 404},
 	} {
 		if code, _ := r.visit(t, c.token, c.path, c.origin, c.form); code != c.code {
 			t.Errorf("%s: %d", name, code)

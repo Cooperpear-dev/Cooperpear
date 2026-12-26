@@ -37,11 +37,14 @@ sha256sum -c --ignore-missing SHA256SUMS
 1. Set the new version in `internal/version/VERSION`. Move the changes in `CHANGELOG.md` under it.
 2. If the release fixes a serious security hole, set the first safe versions in `release/safe.json`. Every gateway then marks older ones as urgent.
 3. Check `test/compat/supported.txt` against the rule in [UPDATES.md](UPDATES.md#how-long-a-version-is-supported). Merge all of that to `main`.
-4. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
-5. The workflow runs every test, slow ones included, then builds, signs and makes a draft release. It stops if any test fails or `scripts/launch-check.sh` finds a gap.
-6. Read the draft and publish it. People are told within a day. Servers with automatic updates install it from the third day, so withdraw a bad release before then.
-7. Add the tag to `test/compat/supported.txt`. Set `internal/version/VERSION` to the next version.
+4. Run `scripts/test.sh full` on that exact commit, on a throwaway computer with cgroup v2. Stop if anything fails. GitHub runs no tests, so nothing else will catch it.
+5. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`. That starts nothing by itself.
+6. Start the build: **Actions > Release > Run workflow**, and choose the tag, not a branch. It takes a few minutes. It builds, signs and makes a draft release, and stops if `scripts/launch-check.sh` finds a gap.
+7. Read the draft and publish it. People are told within a day. Servers with automatic updates install it from the third day, so withdraw a bad release before then.
+8. Add the tag to `test/compat/supported.txt`. Set `internal/version/VERSION` to the next version.
 
 It runs only in the public repository, because signing puts the repository's name in a public log.
+
+This is the only thing we run on GitHub, and only by hand. It has to be there for the signature above. The other ways are a signing key that someone must keep safe, or a person's own sign-in, which puts their email address in the public log.
 
 When you change the cosign version, change it in both `install.sh` and `.github/workflows/release.yml`.

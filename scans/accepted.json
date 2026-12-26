@@ -84,6 +84,14 @@
     "why": "The same openat2 call as G103."
   },
   {
+    "tool": "gosec",
+    "rule": "G705",
+    "files": [
+      "internal/gateway/approvals/look.go"
+    ],
+    "why": "Serves only typefaces and pictures built into the program, with a fixed type for each. The address only picks one of them."
+  },
+  {
     "tool": "trivy",
     "rule": "DS-0002",
     "files": [
@@ -201,7 +209,7 @@
     "tool": "gosec",
     "rule": "G203",
     "files": [
-      "internal/gateway/approvals/page.go"
+      "internal/gateway/approvals/look.go"
     ],
     "why": "Only the page's own style sheet, built into the program. The approve-page-text attack checks everything else is escaped."
   },
@@ -264,14 +272,6 @@
   },
   {
     "tool": "gosec",
-    "rule": "G203",
-    "files": [
-      "hosted/web/server.go"
-    ],
-    "why": "The styles are a constant."
-  },
-  {
-    "tool": "gosec",
     "rule": "G202",
     "files": [
       "hosted/web/store.go"
@@ -311,9 +311,10 @@
     "tool": "semgrep",
     "rule": "generic.html-templates.security.var-in-href.var-in-href",
     "files": [
-      "internal/gateway/approvals/page.html"
+      "internal/gateway/approvals/page.html",
+      "internal/gateway/approvals/shell.html"
     ],
-    "why": "The links are constants in the code, never input. html/template also blocks javascript addresses."
+    "why": "The links are constants in the code, or end in a server's checked name. html/template also blocks javascript addresses."
   },
   {
     "tool": "gosec",

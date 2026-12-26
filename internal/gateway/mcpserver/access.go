@@ -31,6 +31,15 @@ type accessInput struct {
 	Reason  string   `json:"reason" jsonschema:"why you need this, in one or two plain sentences for the owner"`
 }
 
+// accessCeilingInput is the same without the level that a ceiling rules out.
+type accessCeilingInput struct {
+	Server  string   `json:"server" jsonschema:"server name from list_servers"`
+	Access  string   `json:"access,omitempty" jsonschema:"level you need: allowlist to run named actions. Leave it out if you only need folders or logs"`
+	Folders []string `json:"folders,omitempty" jsonschema:"full paths of folders you need to read"`
+	Logs    []string `json:"logs,omitempty" jsonschema:"systemd units whose logs you need, such as nginx.service"`
+	Reason  string   `json:"reason" jsonschema:"why you need this, in one or two plain sentences for the owner"`
+}
+
 const (
 	maxReason = 400 // Characters.
 	maxAsked  = 5   // Folders, and logs.
@@ -120,8 +129,7 @@ func (g *Gateway) requestAccess(ctx context.Context, who access.Identity, in acc
 				return o, errAudit
 			}
 			if fresh && g.Approvals.Email != nil {
-				subject, plain, html := item.Message(g.accessLink(item.ID))
-				if mailErr = g.Approvals.Email(ctx, subject, plain, html); mailErr != nil {
+				if mailErr = g.Approvals.Email(ctx, item, g.accessLink(item.ID)); mailErr != nil {
 					g.Log.Error("could not email everyone about a request for access", "error", mailErr)
 				}
 			}
@@ -150,8 +158,7 @@ func (g *Gateway) requestAccess(ctx context.Context, who access.Identity, in acc
 	return r
 }
 
-// canAsk says whether Claude can ask for access. The hosted version doesn't
-// offer it yet.
+// canAsk says whether Claude can ask for access.
 func (g *Gateway) canAsk() bool { return g.Approvals != nil && g.Approvals.Access != nil }
 
 func (g *Gateway) accessLink(id string) string {

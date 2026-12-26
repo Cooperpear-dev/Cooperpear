@@ -97,7 +97,14 @@ For the settings page and approvals, add a second hostname and a second Access a
 3. On the gateway, run that second command, with a name and address for the server.
 4. Run `sudo cooperpear-gateway unlock`.
 
-Edit `/etc/cooperpear/guard.json` on the server to list the logs, files and actions Claude can use, then run `sudo cooperpear-guard apply`.
+On the server, say what Claude can use. Each command shows the change and waits for a yes:
+
+```
+sudo cooperpear-guard allow -folder /srv/app -log nginx.service
+sudo cooperpear-guard allow -action restart-web -title 'Restart the web server' -sudo -- /usr/bin/systemctl restart nginx.service
+```
+
+You can also edit `/etc/cooperpear/guard.json` by hand, then run `sudo cooperpear-guard apply`.
 
 ### 4. Connect Claude
 

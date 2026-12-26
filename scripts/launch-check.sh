@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Checks the public copy of the last commit: no gaps marked LAUNCH, no links to
 # files that are not there, no private details, and one address for the project.
-# A release can't be built until it passes. With --ci it leaves out the gaps.
+# A release can't be built until it passes. With --early it leaves out the gaps.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 words=$PWD/scripts/private-words.txt
@@ -12,7 +12,7 @@ trap 'rm -rf "$copy"' EXIT
 git archive HEAD | tar -x -C "$copy"
 cd "$copy"
 status=0
-if [ "${1:-}" != --ci ]; then
+if [ "${1:-}" != --early ]; then
   # Split, so that this line does not find itself.
   if grep -rn --exclude-dir=node_modules "LAUNCH"":" .; then
     echo "Fill in the gaps above first."

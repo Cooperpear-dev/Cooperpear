@@ -2,7 +2,7 @@
 
 SPDX identifier: `LicenseRef-CooperPear-Brand`
 
-The code in this repository is under AGPL 3.0. This folder is not, except `logo/build.py`.
+The code in this repository is under AGPL 3.0. This folder is not, except `logo/build.py`. Neither are the copies of the icon and artwork in `internal/gateway/approvals/assets`, or the icon in `internal/gateway/approvals/shell.html`.
 
 The CooperPear name, logo, icon, Cooper, the second pear and all artwork in this folder are reserved. The AGPL gives you no right to use them as your own brand.
 

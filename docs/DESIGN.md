@@ -82,6 +82,8 @@ The mode is the most the gateway may do here. The owner can choose less on the g
 
 `sudo cooperpear-guard allow -folder PATH -log UNIT` adds a folder or a log to the policy, with the same checks as a policy written by hand. It rewrites the file with every default filled in. The gateway can only show this command to the owner. A yes on the gateway never opens a folder, because a hacked gateway could then open them too.
 
+`sudo cooperpear-guard allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] -- PROGRAM ARGUMENT...` adds one action. A web page can write this command for the owner to paste, but the page can't run it. The server shows the program and each argument in quotes, says whether it runs as root, and waits for a yes. So if a hacked page writes a harmful command, that line is the owner's chance to notice. The arguments are stored as a list and never pass through a shell. It refuses an action on a `read-only` server, a program that others can change, characters that can't be shown safely, and a name that is already used for something else.
+
 The policy is `/etc/cooperpear/guard.json`. Unknown fields are refused. `test/guard-ssh/policy.json` is a full example. An action that can take over 45 seconds must be started as a job.
 
 There is no approval field. Approvals happen on the gateway. The guard cannot tell a real approval from one made up by a hacked gateway, so a field here would promise too much. See [GATEWAY.md](GATEWAY.md#approvals).

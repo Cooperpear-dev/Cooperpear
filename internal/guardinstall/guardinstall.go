@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	deploy "cooperpear/deploy/guard"
+	"cooperpear/internal/clean"
 	"cooperpear/internal/guard"
 	"cooperpear/internal/install"
 	"cooperpear/internal/selfupdate"
@@ -60,7 +61,12 @@ type Options struct {
 	Limit string
 	// Folders and Logs are what Allow adds.
 	Folders, Logs []string
-	Yes           bool
+	// Action is one more thing Allow can add.
+	Action *guard.Action
+	Yes    bool
+	// Enrol is set by the script that adds a server to a gateway by itself, so
+	// the person has nothing to do there.
+	Enrol bool
 	// KeepLogs leaves the audit log in place on uninstall.
 	KeepLogs bool
 	// On turns automatic updates on.
@@ -171,7 +177,7 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 		return fmt.Errorf("%s: %w", p.Policy, err)
 	}
 
-	var plan install.Plan
+	plan := install.Plan{Short: true}
 	// The marker comes first, so a failed install can be run again or undone.
 	plan.Dir(etc, "root", "root", 0o755)
 	plan.Put(install.File{Path: marker, Data: []byte(markerText), Mode: 0o644})
@@ -209,6 +215,8 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 	planSudoers(&plan, p, pol)
 	planSSH(&plan, strings.Split(quoted(line), ",")[0])
 
+	// The two facts that matter most, because the list leaves the details out.
+	fmt.Fprintf(out, "The guard lets in only the gateway at %s, up to this limit: %s.\n\n", quoted(line), pol.Mode)
 	if err := plan.Run(answers, out, o.Yes); err != nil {
 		return err
 	}
@@ -216,7 +224,10 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "\nThe guard is installed. Limit: %s.\n", pol.Mode)
-	if p, err := hostKey(); err == nil {
+	if o.Enrol {
+		return nil
+	}
+	if p, err := hostKey(); err == nil && o.Key != "" {
 		fmt.Fprintf(out, "On the gateway, add this server with its host key:\n\n  sudo cooperpear-gateway server add -fingerprint %s NAME ADDRESS\n", p)
 	}
 	fmt.Fprintf(out, "\nThe files, logs and actions Claude can use are listed in %s.\nAfter you edit it, run: sudo cooperpear-guard apply\nTo change the limit later, run: sudo cooperpear-guard limit LEVEL\nLEVEL is read-only, allowlist or shell.\n", p.Policy)
@@ -284,33 +295,92 @@ func Limit(o Options, in io.Reader, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "Limit: %s.\n", pol.Mode)
 	if pol.Mode == guard.ModeAllowlist && len(pol.Actions) == 0 {
-		fmt.Fprintf(out, "No actions are listed yet. Add them to %s, then run: sudo cooperpear-guard apply\n", guard.DefaultPaths().Policy)
+		fmt.Fprintln(out, "No actions are listed yet. Add one with: sudo cooperpear-guard allow -action NAME -title 'TITLE' -- /full/path/to/program")
 	}
 	return nil
 }
 
-// Allow adds folders and logs to the policy, and changes nothing else.
+// Allow adds folders, logs and an action to the policy, and changes nothing else.
 func Allow(o Options, in io.Reader, out io.Writer) error {
 	for _, f := range o.Folders {
 		if fi, err := os.Stat(f); err != nil || !fi.IsDir() {
 			return fmt.Errorf("%q is not a folder on this server", f)
 		}
 	}
-	if _, err := edit(o, in, out, func(old []byte) ([]byte, error) { return addReads(old, o.Folders, o.Logs) }); err != nil {
+	_, err := edit(o, in, out, func(old []byte) ([]byte, error) {
+		if o.Action == nil {
+			return addReads(old, o.Folders, o.Logs)
+		}
+		policy, err := addAction(old, *o.Action)
+		if err != nil {
+			return nil, err
+		}
+		if err := guard.CheckProgram(guard.DefaultPaths(), o.Action.Argv[0]); err != nil {
+			return nil, fmt.Errorf("only root may be able to change a program that Claude can run: %w. Copy it to /usr/local/bin with sudo, then use that path", err)
+		}
+		if o.Action.Sudo {
+			for _, arg := range o.Action.Argv[1:] {
+				// Such as a script given to a shell.
+				if fi, err := os.Stat(arg); filepath.IsAbs(arg) && err == nil && fi.Mode().IsRegular() && guard.CheckProgram(guard.DefaultPaths(), arg) != nil {
+					fmt.Fprintf(out, "Warning: users other than root can change %q. If the program runs it, they can do anything as root.\n", arg)
+				}
+			}
+		}
+		if len(o.Folders)+len(o.Logs) == 0 {
+			return policy, nil
+		}
+		return addReads(policy, o.Folders, o.Logs)
+	})
+	if err != nil {
 		return err
 	}
-	_, warnings, err := guard.Check(guard.DefaultPaths())
+	pol, warnings, err := guard.Check(guard.DefaultPaths())
 	for _, w := range warnings {
 		fmt.Fprintln(out, "Warning:", w)
 	}
+	if err == nil && o.Action != nil {
+		fmt.Fprintf(out, "Claude can now ask to run %s. This server allows %d in all.\n", o.Action.Name, len(pol.Actions))
+	}
 	return err
+}
+
+// addAction adds one action to a policy. It never replaces one, because the
+// owner may have said yes to that name for something else.
+func addAction(policy []byte, a guard.Action) ([]byte, error) {
+	pol, err := guard.ParsePolicy(policy)
+	if err != nil {
+		return nil, err
+	}
+	if pol.Mode == guard.ModeReadOnly {
+		return nil, errors.New("this server's limit is read-only, so Claude can't run actions here. To change that, run: sudo cooperpear-guard limit allowlist")
+	}
+	for _, arg := range a.Argv {
+		// The person must be able to see all of what they say yes to.
+		if strings.ContainsFunc(arg, clean.Unsafe) {
+			return nil, fmt.Errorf("%q has characters that can't be shown safely", arg)
+		}
+	}
+	for _, old := range pol.Actions {
+		if old.Name != a.Name {
+			continue
+		}
+		if a.TimeoutSeconds == 0 {
+			a.TimeoutSeconds = guard.DefaultActionSeconds
+		}
+		if reflect.DeepEqual(old, a) {
+			return policy, nil
+		}
+		return nil, fmt.Errorf("this server already has another action called %s. Use a new name, or change it in %s", a.Name, guard.DefaultPaths().Policy)
+	}
+	pol.Actions = append(pol.Actions, a)
+	return encode(pol)
 }
 
 // addReads adds folders and systemd units to a policy. It skips any that are
 // there already.
 func addReads(policy []byte, folders, units []string) ([]byte, error) {
 	if len(folders)+len(units) == 0 {
-		return nil, errors.New("say what to allow, with -folder or -log")
+		return nil, errors.New("say what to allow, with -folder, -log or -action")
 	}
 	pol, err := guard.ParsePolicy(policy)
 	if err != nil {
@@ -331,8 +401,20 @@ func addReads(policy []byte, folders, units []string) ([]byte, error) {
 	if !added {
 		return policy, nil
 	}
+	return encode(pol)
+}
+
+// encode writes a policy the way it goes in the file.
+func encode(pol *guard.Policy) ([]byte, error) {
+	// Empty lists, not null, for whoever edits it next.
+	if pol.ReadPaths == nil {
+		pol.ReadPaths = []string{}
+	}
+	if pol.Logs == nil {
+		pol.Logs = []guard.LogSource{}
+	}
 	if pol.Services == nil {
-		pol.Services = []string{} // Not null, for whoever edits it next.
+		pol.Services = []string{}
 	}
 	if pol.Actions == nil {
 		pol.Actions = []guard.Action{}
@@ -394,13 +476,31 @@ func edit(o Options, in io.Reader, out io.Writer, change func([]byte) ([]byte, e
 	if o.Limit != "" && pol.Mode == guard.ModeShell {
 		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to run any command as %s. Only that user's permissions limit it.\n\n", p.RunUser)
 	}
+	if o.Action != nil {
+		as := p.LoginUser + ", a user without admin rights"
+		if o.Action.Sudo {
+			as = "root"
+		}
+		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to run this as %s, at any time:\n\n  %s\n\n", as, shown(o.Action.Argv))
+	}
 	if len(o.Folders) > 0 {
 		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to read files in: %s\n\n", strings.Join(o.Folders, ", "))
 	}
-	var plan install.Plan
+	// The lines above say all that a new action changes.
+	plan := install.Plan{Short: o.Action != nil}
 	plan.Put(install.File{Path: p.Policy, Data: policy, Mode: 0o640, Group: p.LoginUser})
 	planSudoers(&plan, p, pol)
 	return pol, plan.Run(in, out, o.Yes)
+}
+
+// shown writes a command with quotes around each part, so it is clear where
+// one argument ends and the next starts.
+func shown(argv []string) string {
+	parts := make([]string, len(argv))
+	for i, arg := range argv {
+		parts[i] = fmt.Sprintf("%q", arg)
+	}
+	return strings.Join(parts, " ")
 }
 
 // quoted returns the from= list of a key line.

@@ -30,7 +30,11 @@ type Change struct {
 }
 
 // Plan is a list of changes, in order.
-type Plan struct{ Changes []Change }
+type Plan struct {
+	Changes []Change
+	// Short leaves the details out until the person asks for them.
+	Short bool
+}
 
 // Add puts a change at the end.
 func (p *Plan) Add(text string, do func() error) {
@@ -46,17 +50,28 @@ func (p *Plan) Run(in io.Reader, out io.Writer, yes bool) error {
 		fmt.Fprintln(out, "Nothing to change.")
 		return nil
 	}
-	fmt.Fprintln(out, "This will:")
-	for i, c := range p.Changes {
-		fmt.Fprintf(out, "%3d. %s\n", i+1, c.Text)
-		for line := range strings.Lines(c.Detail) {
-			fmt.Fprintf(out, "       | %s\n", strings.TrimSuffix(line, "\n"))
-		}
-	}
+	// With no question there is no chance to ask for the details.
+	short := p.Short && !yes
+	p.show(out, !short)
 	if !yes {
-		fmt.Fprint(out, "\nType yes to go ahead: ")
-		answer, _ := bufio.NewReader(in).ReadString('\n')
-		if strings.TrimSpace(strings.ToLower(answer)) != "yes" {
+		answers := bufio.NewReader(in)
+		ask := func(question string) string {
+			fmt.Fprint(out, question)
+			answer, _ := answers.ReadString('\n')
+			return strings.TrimSpace(strings.ToLower(answer))
+		}
+		const question = "\nType yes to go ahead: "
+		answer := ""
+		if short {
+			answer = ask("\nType show to see what goes in each file." + question)
+		} else {
+			answer = ask(question)
+		}
+		if short && answer == "show" {
+			p.show(out, true)
+			answer = ask(question)
+		}
+		if answer != "yes" {
 			return ErrDeclined
 		}
 	}
@@ -66,6 +81,19 @@ func (p *Plan) Run(in io.Reader, out io.Writer, yes bool) error {
 		}
 	}
 	return nil
+}
+
+func (p *Plan) show(out io.Writer, details bool) {
+	fmt.Fprintln(out, "This will:")
+	for i, c := range p.Changes {
+		fmt.Fprintf(out, "%3d. %s\n", i+1, c.Text)
+		if !details {
+			continue
+		}
+		for line := range strings.Lines(c.Detail) {
+			fmt.Fprintf(out, "       | %s\n", strings.TrimSuffix(line, "\n"))
+		}
+	}
 }
 
 // RootOnly makes sure only root can put a program in dir. Sudo and systemd run

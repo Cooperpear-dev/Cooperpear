@@ -16,6 +16,7 @@ Please describe a fix in words and don't paste a patch, so nobody has to ask who
 ## Running the tests
 
 ```
+scripts/test.sh full                    # everything below, as root
 go vet ./... && go test -race ./...     # as root, in a container
 test/guard-ssh/run.sh                   # the guard over real SSH. Needs Docker
 TEST=gateway test/guard-ssh/run.sh      # the gateway's installer. Needs Docker

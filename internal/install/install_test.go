@@ -25,6 +25,30 @@ func TestPlanAsksFirst(t *testing.T) {
 	}
 }
 
+func TestShortPlan(t *testing.T) {
+	for _, c := range []struct {
+		answer           string
+		yes, ran, detail bool
+	}{
+		{"yes\n", false, true, false},
+		{"show\nyes\n", false, true, true},
+		{"show\nno\n", false, false, true},
+		{"show\nshow\n", false, false, true},
+		{"show\n", false, false, true},
+		{"", false, false, false},
+		// Nobody can ask, so it shows everything.
+		{"", true, true, true},
+	} {
+		ran := false
+		p := Plan{Short: true, Changes: []Change{{Text: "Write it", Detail: "the contents\n", Do: func() error { ran = true; return nil }}}}
+		var out strings.Builder
+		err := p.Run(strings.NewReader(c.answer), &out, c.yes)
+		if ran != c.ran || (err == nil) != c.ran || strings.Contains(out.String(), "| the contents") != c.detail || !strings.Contains(out.String(), "1. Write it") {
+			t.Errorf("%+v: ran %v, %v\n%s", c, ran, err, out.String())
+		}
+	}
+}
+
 func TestPlanStopsAtAFailure(t *testing.T) {
 	var p Plan
 	p.Add("Break", func() error { return errors.New("broken") })

@@ -118,3 +118,49 @@ func TestAddReads(t *testing.T) {
 		}
 	}
 }
+
+func TestAddAction(t *testing.T) {
+	policy := `{"version":1,"mode":"allowlist","read_paths":["/srv/a"],"actions":[{"name":"old","title":"Old","argv":["/bin/echo","x"]}]}`
+	add := guard.Action{Name: "publish", Title: "Put it <b>live</b>", Argv: []string{"/usr/local/bin/publish", "a b", "$(id)", "'"}, Sudo: true}
+	got, err := addAction([]byte(policy), add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := guard.ParsePolicy([]byte(policy))
+	after, err := guard.ParsePolicy(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	add.TimeoutSeconds = guard.DefaultActionSeconds
+	before.Actions = append(before.Actions, add)
+	before.Logs, before.Services = []guard.LogSource{}, []string{}
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("%+v", after)
+	}
+	if strings.Contains(string(got), "null") {
+		t.Errorf("wrote null: %s", got)
+	}
+	add.TimeoutSeconds = 0
+	if same, err := addAction(got, add); err != nil || string(same) != string(got) {
+		t.Errorf("rewrote the policy for nothing: %s %v", same, err)
+	}
+	for name, change := range map[string]func(*guard.Action){
+		"a name in use":        func(a *guard.Action) { a.Name = "old" },
+		"a bad name":           func(a *guard.Action) { a.Name = "a b" },
+		"no title":             func(a *guard.Action) { a.Title = "" },
+		"no program":           func(a *guard.Action) { a.Argv = nil },
+		"a relative program":   func(a *guard.Action) { a.Argv = []string{"publish"} },
+		"a hidden character":   func(a *guard.Action) { a.Argv = []string{"/bin/echo", "a\u202eb"} },
+		"a control character":  func(a *guard.Action) { a.Argv = []string{"/bin/echo", "a\x1b[2Jb"} },
+		"a timeout below zero": func(a *guard.Action) { a.TimeoutSeconds = -1 },
+	} {
+		bad := guard.Action{Name: "new", Title: "New", Argv: []string{"/bin/echo"}}
+		change(&bad)
+		if got, err := addAction([]byte(policy), bad); err == nil {
+			t.Errorf("accepted %s: %s", name, got)
+		}
+	}
+	if _, err := addAction([]byte(strings.Replace(policy, "allowlist", "read-only", 1)), add); err == nil || !strings.Contains(err.Error(), "limit allowlist") {
+		t.Errorf("read-only: %v", err)
+	}
+}

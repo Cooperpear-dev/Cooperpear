@@ -113,6 +113,9 @@ func Check(p Paths) (*Policy, []string, error) {
 	return pol, warn, nil
 }
 
+// CheckProgram makes sure only root can change the program an action runs.
+func CheckProgram(p Paths, path string) error { return p.checkProgram(path) }
+
 // Sudoers writes the exact sudo rules the policy needs, and no others. Each
 // rule names one action or log. The guard looks up what it means in the policy.
 func Sudoers(p Paths, pol *Policy) string {
