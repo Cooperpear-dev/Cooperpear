@@ -173,7 +173,7 @@ func TestAccessPastTheLimit(t *testing.T) {
 	}
 	code, page := r.answer(t, path, "always")
 	if code != 200 || !strings.Contains(page, "<code>sudo cooperpear-guard limit shell</code>") ||
-		!strings.Contains(page, "<code>sudo cooperpear-guard allow -folder /srv/new -log a.service -log b.service</code>") {
+		!strings.Contains(page, "<code>sudo cooperpear-guard allow -folder /srv/new -log a.service -log b.service</code>") || !strings.Contains(page, "Update it first") {
 		t.Errorf("%d %s", code, page)
 	}
 	if out, _ := use(t, s, "run_command", map[string]any{"server": "web-1", "command": "id"}); !strings.Contains(out, "denied") {

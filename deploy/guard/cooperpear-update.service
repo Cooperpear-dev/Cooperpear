@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# There only while automatic updates are on.
+[Unit]
+Description=Update the CooperPear guard
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cooperpear-guard update -unattended
+TimeoutStartSec=20min
+UMask=0022

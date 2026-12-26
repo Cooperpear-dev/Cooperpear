@@ -103,6 +103,17 @@ Edit `/etc/cooperpear/guard.json` on the server to list the logs, files and acti
 
 Add `https://YOUR-HOSTNAME/mcp` as a custom connector in Claude's settings and sign in. Set the tools that change things to **Always ask**, unless the settings page already asks you.
 
+## Keep it up to date
+
+Claude and the settings page tell you when a new version is out, and give one command to run. Older versions keep working in the meantime.
+
+```
+sudo cooperpear-guard update
+sudo cooperpear-gateway update
+```
+
+The first is for a server, the second for the gateway. A server can also update its guard by itself, if you turn that on. See [Updates](docs/UPDATES.md).
+
 ## Stop it
 
 | Command | Effect |
@@ -133,6 +144,7 @@ This makes `cooperpear-gateway` and `cooperpear-guard`. Copy each to its server 
 - [Threat model](docs/THREAT_MODEL.md)
 - [Security report](docs/SECURITY_REPORT.md): what was tried, what remains and what was not tested
 - [Attack suite](attacks/README.md) and [what it found](attacks/FINDINGS.md)
+- [Updates](docs/UPDATES.md): notices, automatic updates and how long versions are supported
 - [Checking a release by hand](docs/RELEASES.md)
 
 ## Help and reports

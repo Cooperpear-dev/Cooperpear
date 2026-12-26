@@ -8,6 +8,8 @@ root=$(dirname "$here")
 state=$here/.state
 # Where the guard and gateway are built from. Set it to test another checkout.
 src=${COOPERPEAR_SRC:-$root}
+# Set this to a guard program to install that one on the targets instead.
+guard=${COOPERPEAR_GUARD:-}
 dc() { docker compose -f "$here/compose.yml" "$@"; }
 
 usage() {
@@ -27,6 +29,7 @@ build() {
   rm -rf "$state/share"
   mkdir -p "$state/share"
   (cd "$src" && go build -trimpath -o "$state/share/" ./cmd/...)
+  [ -z "$guard" ] || cp "$guard" "$state/share/cooperpear-guard"
   (cd "$root/attacks" && go build -trimpath -o "$state/share/" ./cmd/pipe ./cmd/access)
   cp "$here"/{policy.json,gateway.json,setup-target.sh,setup-gateway.sh,lab-mode} "$state/share/"
   rm -rf "$state/access"

@@ -26,13 +26,14 @@ import (
 	"cooperpear/internal/gateway/settings"
 	"cooperpear/internal/gateway/sshx"
 	"cooperpear/internal/gateway/targets"
+	"cooperpear/internal/gateway/updates"
 )
 
 const hostKeyDir = "/etc/ssh"
 
 // build makes the HTTP handler. It fails if anything needed is missing, and
 // sign-in is always needed.
-func build(c *config.Config, self *targets.Self, logs io.Writer) (handler, approvalPage http.Handler, monitor *heartbeat.Monitor, err error) {
+func build(c *config.Config, self *targets.Self, logs io.Writer, news *updates.Checker) (handler, approvalPage http.Handler, monitor *heartbeat.Monitor, err error) {
 	checker, err := access.New(c.Access.Issuer(), c.Access.Audience, c.Access.AllowedEmails)
 	if err != nil {
 		return nil, nil, nil, err
@@ -59,6 +60,7 @@ func build(c *config.Config, self *targets.Self, logs io.Writer) (handler, appro
 		CallTimeout: c.Limits.CallTimeout(),
 		Log:         slog.New(slog.NewTextHandler(os.Stderr, nil)),
 		Version:     version,
+		Updates:     news,
 		ShowSelf:    true,
 	}
 	if a := c.Approvals; a != nil {
@@ -76,7 +78,8 @@ func build(c *config.Config, self *targets.Self, logs io.Writer) (handler, appro
 			}
 		}
 		approvalPage = (&approvals.Page{Store: store, Audit: trail, Lock: g.Lock, Log: g.Log,
-			Servers: servers, Settings: choices, Access: g.Approvals.Access, Modes: g.Modes}).Handler(approvers, a.PublicHost)
+			Servers: servers, Settings: choices, Access: g.Approvals.Access, Modes: g.Modes,
+			GuardNotice: g.GuardNotice, GatewayNotice: news.Self}).Handler(approvers, a.PublicHost)
 	}
 	if h := c.Heartbeat; h != nil {
 		mail, err := email.New(h.AccountID, h.TokenFile, h.From, h.To)
@@ -135,7 +138,8 @@ func serve(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	handler, approvalPage, monitor, err := build(c, self, os.Stdout)
+	news := &updates.Checker{Gateway: version, ShowGateway: true, Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	handler, approvalPage, monitor, err := build(c, self, os.Stdout, news)
 	if err != nil {
 		return err
 	}
@@ -171,6 +175,11 @@ func serve(ctx context.Context, path string) error {
 		if err := start(c.Approvals.Listen, approvalPage); err != nil {
 			return err
 		}
+	}
+	if c.CheckForUpdates == nil || *c.CheckForUpdates {
+		checking, stop := context.WithCancel(ctx)
+		defer stop()
+		go news.Run(checking)
 	}
 	if monitor != nil {
 		watching, stop := context.WithCancel(ctx)

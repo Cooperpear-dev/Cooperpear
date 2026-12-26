@@ -41,7 +41,7 @@ func newApprovalRig(t *testing.T) approvalRig {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer((&approvals.Page{Store: store, Audit: r.g.Audit, Lock: r.g.Lock, Log: r.g.Log,
-		Servers: r.g.Servers, Settings: choices, Access: r.g.Approvals.Access, Modes: r.g.Modes}).Handler(checker, pageHost))
+		Servers: r.g.Servers, Settings: choices, Access: r.g.Approvals.Access, Modes: r.g.Modes, GuardNotice: r.g.GuardNotice}).Handler(checker, pageHost))
 	t.Cleanup(srv.Close)
 	return approvalRig{r, srv.URL}
 }

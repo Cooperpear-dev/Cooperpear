@@ -314,5 +314,37 @@
       "internal/gateway/approvals/page.html"
     ],
     "why": "The links are constants in the code, never input. html/template also blocks javascript addresses."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G204",
+    "files": [
+      "internal/selfupdate/selfupdate.go"
+    ],
+    "why": "Runs /bin/sh with the built-in install script, or a program whose signature was just checked. No argument comes from a request."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G304",
+    "files": [
+      "internal/selfupdate/selfupdate.go"
+    ],
+    "why": "The program's own file, and a fixed name in a folder only root can use."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G703",
+    "files": [
+      "internal/selfupdate/selfupdate.go"
+    ],
+    "why": "Writes a copy of the running program into a new folder only root can use."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G306",
+    "files": [
+      "internal/selfupdate/selfupdate.go"
+    ],
+    "why": "That copy has to be executable. Only root can reach it."
   }
 ]

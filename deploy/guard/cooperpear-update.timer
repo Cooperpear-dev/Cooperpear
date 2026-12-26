@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# There only while automatic updates are on.
+[Unit]
+Description=Look for a CooperPear guard update once a day
+
+[Timer]
+OnCalendar=daily
+# Spread out, so that a bad release does not reach every server at once.
+RandomizedDelaySec=12h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

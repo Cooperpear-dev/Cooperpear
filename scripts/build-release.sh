@@ -24,4 +24,7 @@ for module in $(go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}}{{end}
   grep -q "\"$module\"" dist/cooperpear.spdx.json || { echo "The SBOM does not list $module" >&2; exit 1; }
 done
 cp LICENSE dist/
+# Gateways read this to tell people about updates. A person sets the safe
+# versions in release/safe.json.
+jq -e --arg latest "$version" '{latest: $latest} + {safe_guard, safe_gateway} | select(all(.[]; type == "string"))' release/safe.json > dist/versions.json
 (cd dist && sha256sum -- * > SHA256SUMS)

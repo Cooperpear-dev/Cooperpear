@@ -22,6 +22,7 @@ import (
 	"cooperpear/internal/gateway/lock"
 	"cooperpear/internal/gateway/settings"
 	"cooperpear/internal/gateway/targets"
+	"cooperpear/internal/gateway/updates"
 )
 
 //go:embed page.html
@@ -61,6 +62,10 @@ type Page struct {
 	// Modes asks each server for the limit in its own policy. A server that
 	// doesn't answer is left out.
 	Modes func(ctx context.Context, email string, servers []*targets.Server) map[string]settings.Level
+	// GuardNotice and GatewayNotice say what needs an update, or return nil.
+	// Either can be left out. GuardNotice is asked after Modes.
+	GuardNotice   func(*targets.Server) *updates.Notice
+	GatewayNotice func() *updates.Notice
 
 	// The rest is for the hosted version and is empty on a self-hosted gateway.
 
@@ -198,6 +203,8 @@ type view struct {
 	// Settings is set on the settings page.
 	Settings bool
 	Servers  []serverView
+	// Update is a notice about the gateway itself.
+	Update *updates.Notice
 
 	Links     []Link
 	AddServer string

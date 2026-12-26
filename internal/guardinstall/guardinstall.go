@@ -24,6 +24,7 @@ import (
 	deploy "cooperpear/deploy/guard"
 	"cooperpear/internal/guard"
 	"cooperpear/internal/install"
+	"cooperpear/internal/selfupdate"
 )
 
 const (
@@ -62,6 +63,8 @@ type Options struct {
 	Yes           bool
 	// KeepLogs leaves the audit log in place on uninstall.
 	KeepLogs bool
+	// On turns automatic updates on.
+	On bool
 }
 
 // keyLine builds the one entry in authorized_keys. Every part is checked, so
@@ -189,6 +192,9 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 				install.Command("systemctl", "enable", "--quiet", socketUnit),
 				install.Command("systemctl", "restart", socketUnit))
 		})
+	}
+	if exists(units + updateTimer) {
+		planAutoUpdate(&plan)
 	}
 	planSlice(&plan, p)
 	planNoManager(&plan, p)
@@ -669,6 +675,8 @@ func Uninstall(o Options, in io.Reader, out io.Writer) error {
 			return install.Command("systemctl", "daemon-reload")
 		})
 	}
+	planNoAutoUpdate(&plan)
+	plan.Remove(selfupdate.StateDir)
 	for _, name := range []string{p.LoginUser, p.RunUser} {
 		if path, err := managerMask(name); err == nil {
 			plan.Remove(path)

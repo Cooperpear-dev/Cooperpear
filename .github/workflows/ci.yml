@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Unit tests and scans run every time. The slow jobs run when a pull request
-# changes code, when started by hand, and before a release. It has no secrets, and a token that can only read this
-# repository. Never use pull_request_target here, as that gives code from forks more.
+# Unit tests and scans run when a pull request changes code. The slow jobs do too
+# in a public repository, where minutes are free. In a private one they run only
+# when started by hand, and before a release. scripts/code-changed.sh decides.
+# It has no secrets, and a token that can only read this repository. Never use
+# pull_request_target here, as that gives code from forks more.
 name: CI
 
 on:
@@ -16,15 +18,19 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer run replaces an older one, but never interrupts a release.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   changes:
     name: What changed
+    # The weekly run is only for the public copy.
+    if: github.event_name != 'schedule' || github.repository == 'Cooperpear-dev/cooperpear'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       code: ${{ steps.look.outputs.code }}
+      slow: ${{ steps.look.outputs.slow }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,10 +40,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          PRIVATE: ${{ github.event.repository.private }}
         run: scripts/code-changed.sh "$EVENT" "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Public copy
+        run: scripts/launch-check.sh --ci
 
   unit:
     name: Unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -57,13 +68,11 @@ jobs:
       - run: sudo "$(command -v go)" test -race ./...
       - name: Hosted version
         run: test ! -d hosted || (cd hosted && go vet ./... && go test -race ./...)
-      - name: Public copy
-        run: scripts/launch-check.sh --ci
 
   ssh:
     name: Real SSH, ${{ matrix.part }} on ${{ matrix.base }}
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.slow == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -82,7 +91,7 @@ jobs:
   attacks:
     name: Attack suite
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.slow == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -99,8 +108,24 @@ jobs:
           path: attacks/out/
           if-no-files-found: ignore
 
+  compat:
+    name: Older versions
+    needs: changes
+    if: needs.changes.outputs.slow == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # It builds the older versions from history.
+      - *go
+      - run: test/compat/run.sh
+
   scans:
     name: Scans
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -116,7 +141,7 @@ jobs:
   fuzz:
     name: Fuzz tests
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.slow == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -127,7 +152,7 @@ jobs:
   release-files:
     name: Release build and install.sh
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.slow == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -135,16 +160,17 @@ jobs:
       - *go
       - run: test/release/run.sh
 
-  # The one check to require before merging. Skipped jobs are fine, failed ones are not.
+  # The one check to require before merging. Skipped jobs are fine, failed ones are
+  # not. It is skipped itself, which also counts as a pass, when nothing had to run.
   result:
     name: CI result
-    needs: [changes, unit, ssh, attacks, scans, fuzz, release-files]
-    if: always()
+    needs: [changes, unit, ssh, attacks, compat, scans, fuzz, release-files]
+    if: always() && needs.changes.result != 'skipped' && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
-      - run: echo "Nothing failed. Slow jobs needed - $CODE"
+      - run: echo "Nothing failed. Slow jobs needed - $SLOW"
         env:
-          CODE: ${{ needs.changes.outputs.code }}
+          SLOW: ${{ needs.changes.outputs.slow }}

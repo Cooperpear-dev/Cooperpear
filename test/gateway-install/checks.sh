@@ -38,6 +38,12 @@ cp /root/gw /root/newer; echo >> /root/newer
 out=$(/root/newer install -yes 2>&1); grep -q '1. Replace /usr/local/bin/cooperpear-gateway' <<<"$out" && ! grep -q ' 3\. ' <<<"$out" && pass "an upgrade changes only the program" || fail "an upgrade changes only the program" "$out"
 [ "$sum" = "$(sha256sum /etc/cooperpear-gateway/*)" ] && pass "the upgrade kept the settings, key and lock" || fail "the upgrade kept the settings, key and lock" ""
 check "the service runs after the upgrade" systemctl is-active cooperpear-gateway
+bash /src/fake-release.sh v9.9.9
+out=$(echo no | cooperpear-gateway update 2>&1); grep -q 'nothing was changed' <<<"$out" && cooperpear-gateway version | grep -q dev && pass "an update asks first" || fail "an update asks first" "$out"
+out=$(cooperpear-gateway update -yes 2>&1); [ "$(cooperpear-gateway version)" = "cooperpear-gateway v9.9.9" ] && systemctl is-active --quiet cooperpear-gateway && [ "$sum" = "$(sha256sum /etc/cooperpear-gateway/*)" ] && [ ! -e /var/lib/cooperpear-update ] && pass "one command updates the gateway and keeps its settings" || fail "one command updates the gateway and keeps its settings" "$out"
+bash /src/fake-release.sh off
+# Systemd counts quick restarts, and this test makes many.
+systemctl reset-failed cooperpear-gateway
 check "logrotate accepts its file" logrotate -d /etc/logrotate.d/cooperpear-gateway
 logrotate -f /etc/logrotate.d/cooperpear-gateway && [ -e /var/log/cooperpear-gateway/audit.jsonl.1 ] && pass "the audit log rotates" || fail "the audit log rotates" "$(ls -l /var/log/cooperpear-gateway)"
 
@@ -68,7 +74,8 @@ check "the settings with a heartbeat pass their own check" cooperpear-gateway ch
 out=$(cooperpear-gateway install -yes 2>&1); grep -q 'Nothing to change' <<<"$out" && pass "an install after that changes nothing" || fail "an install after that changes nothing" "$out"
 
 out=$(printf 'not-a-token\nyes\n' | cooperpear-gateway install -session-url https://api.anthropic.com/v1/claude_code/routines/trig_01Example/fire 2>&1) && fail "a wrong session token is refused" "$out" || pass "a wrong session token is refused"
-out=$(printf 'sk-ant-oat01-%s\nyes\n' "$token" | cooperpear-gateway install -session-url https://api.anthropic.com/v1/claude_code/routines/trig_01Example/fire 2>&1) && ! grep -q "$token" <<<"$out" && pass "sessions can be turned on, and the token is not shown" || fail "sessions can be turned on, and the token is not shown" "$out"
+systemctl reset-failed cooperpear-gateway
+out=$(printf 'sk-ant-oat01-%s\nyes\n' "$token" | cooperpear-gateway install -session-url https://api.anthropic.com/v1/claude_code/routines/trig_01Example/fire 2>&1) && ! grep -q "$token" <<<"$out" && pass "sessions can be turned on, and the token is not shown" || fail "sessions can be turned on, and the token is not shown" "$(tail -n 3 <<<"$out"; journalctl -u cooperpear-gateway -n 4 --no-pager)"
 [ "$(stat -c '%U:%G %a' /etc/cooperpear-gateway/session_token)" = "root:cooperpear-gateway 440" ] && pass "session token owner and mode" || fail "session token owner and mode" "$(ls -l /etc/cooperpear-gateway)"
 check "the service runs with sessions on" systemctl is-active cooperpear-gateway
 

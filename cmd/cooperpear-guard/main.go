@@ -7,11 +7,13 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"cooperpear/internal/guard"
 	"cooperpear/internal/guardinstall"
 	"cooperpear/internal/protocol"
+	"cooperpear/internal/selfupdate"
 )
 
 const usage = `Usage: cooperpear-guard COMMAND
@@ -28,6 +30,9 @@ const usage = `Usage: cooperpear-guard COMMAND
             let the gateway read a folder, or a systemd unit's log, such as
             nginx.service. Repeat a flag to add several (root)
   apply     check the policy after you edit it, and update the sudo rules (root)
+  update    get the latest release, check its signature and upgrade to it (root)
+  auto-update on|off
+            do that by itself, a few days after each release. Off by default (root)
   uninstall remove everything the installer added (root)
             -keep-logs leaves the audit log
   check     check the policy file and say what it allows
@@ -36,8 +41,8 @@ const usage = `Usage: cooperpear-guard COMMAND
   unlock    allow access again (root)
   version   print the version
 
-install, limit, allow, apply and uninstall show each change first and wait for a yes.
-Add -yes to skip the question.
+install, update, auto-update, limit, allow, apply and uninstall show each change
+first and wait for a yes. Add -yes to skip the question.
 
 With no command it reads one request on stdin. That is how the gateway uses it.
 `
@@ -67,7 +72,7 @@ func admin(p guard.Paths, args []string) error {
 		}
 	}
 	switch args[0] {
-	case "install", "limit", "allow", "apply", "uninstall":
+	case "install", "update", "auto-update", "limit", "allow", "apply", "uninstall":
 		return installer(args[0], args[1:])
 	}
 	want := 1
@@ -150,6 +155,7 @@ func installer(command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	flags.BoolVar(&o.Yes, "yes", false, "")
+	unattended := false
 	run := guardinstall.Apply
 	switch command {
 	case "install":
@@ -157,6 +163,13 @@ func installer(command string, args []string) error {
 		flags.StringVar(&o.Key, "key", "", "")
 		flags.StringVar(&o.Limit, "limit", "", "")
 		run = guardinstall.Install
+	case "update":
+		flags.BoolVar(&unattended, "unattended", false, "") // For the timer.
+		run = func(o guardinstall.Options, in io.Reader, out io.Writer) error {
+			return selfupdate.Run(selfupdate.Options{Part: "guard", Current: guard.Version, Yes: o.Yes, Unattended: unattended}, in, out)
+		}
+	case "auto-update":
+		run = guardinstall.AutoUpdate
 	case "limit":
 		run = guardinstall.Limit
 	case "allow":
@@ -177,6 +190,17 @@ func installer(command string, args []string) error {
 		// Flags can come before or after the level.
 		if o.Limit = flags.Arg(0); o.Limit == "" {
 			return fmt.Errorf("say which limit: read-only, allowlist or shell")
+		}
+		if err := flags.Parse(flags.Args()[1:]); err != nil {
+			return err
+		}
+	}
+	if command == "auto-update" {
+		switch flags.Arg(0) {
+		case "on", "off":
+			o.On = flags.Arg(0) == "on"
+		default:
+			return fmt.Errorf("say on or off: cooperpear-guard auto-update on")
 		}
 		if err := flags.Parse(flags.Args()[1:]); err != nil {
 			return err

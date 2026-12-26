@@ -10,7 +10,13 @@ work=$(mktemp -d)
 name=
 trap '[ -z "$name" ] || docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 CGO_ENABLED=0 go build -trimpath -o "$work/" ./cmd/...
-cp test/guard-ssh/{setup.sh,snapshot.sh,checks.sh,policy.json} "$work/"
+cp test/guard-ssh/{setup.sh,snapshot.sh,checks.sh,policy.json,fake-release.sh} "$work/"
+# The same programs with other version numbers, for the update checks.
+for v in v9.9.8 v9.9.9; do
+  for part in guard gateway; do
+    CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$v -X cooperpear/internal/guard.Version=$v" -o "$work/$part-$v" "./cmd/cooperpear-$part"
+  done
+done
 [ "${TEST:-guard}" = guard ] || cp test/gateway-install/checks.sh "$work/"
 status=0
 for base in "$@"; do

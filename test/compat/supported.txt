@@ -1,0 +1,6 @@
+# Versions that this one must work with, oldest first: a tag or a full commit,
+# then a name. docs/UPDATES.md says when a line may go. The first line is the
+# oldest guard still supported. Before v0.1.0 the lines are versions that were
+# installed on our own servers.
+1508f26df2f8e145e88775306d9de06137b77d5a first-install
+c0e98f49b95cc373e397c402f9b1377eee52486b first-upgrade

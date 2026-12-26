@@ -41,6 +41,8 @@ Every request has these fields:
 | `actor` | The signed-in email. Printable ASCII, no spaces, up to 254 bytes. The guard records it and cannot check it. |
 | `op` | The operation. |
 
+Version 1 is frozen. A test fails if a field, operation or error code is added to it. [UPDATES.md](UPDATES.md#how-to-change-what-they-say-to-each-other) says how to add one.
+
 A field that does not belong to the operation is refused. So is an unknown, repeated or wrongly cased field.
 
 | `op` | Fields | Reply |
@@ -105,6 +107,8 @@ Neither is in any extra group. To let the guard read a file, give `cooperpear` r
 | `/etc/sudoers.d/cooperpear` | root:root | 0440 |
 | `/etc/ssh/sshd_config.d/10-cooperpear.conf` | root:root | 0644 |
 | `/etc/systemd/system/cooperpear-audit.socket` and `cooperpear-audit@.service` | root:root | 0644 |
+| `/etc/systemd/system/cooperpear-update.service` and `.timer` | root:root | 0644, exist only while automatic updates are on |
+| `/var/lib/cooperpear-update/` | root:root | 0700, exists only during an update or while automatic updates are on |
 | `/var/lib/cooperpear/` | cooperpear:cooperpear | 0700 |
 | `/var/lib/cooperpear-run/` | cooperpear-run:cooperpear-run | 0700 |
 | `/var/log/cooperpear/audit.log` | root:root | 0600, in a 0750 folder |
@@ -155,7 +159,7 @@ sudo ./cooperpear-guard install -from 192.0.2.10 -key 'ssh-ed25519 AAAA...'
 
 It asks for the limit, or takes `-limit`. It lists every change with the contents of each file, then waits for a yes. It stops if it finds a user or file with the same name that it did not make. It checks the sudo rules and sshd settings before using them. If the sshd settings are refused, or would change how root signs in, it puts them back.
 
-Run `install` from a newer program to upgrade. It keeps the policy, key and address. Give `-from` and `-key` again to change those.
+To upgrade, run `sudo cooperpear-guard update`. It gets the latest release, checks its signature, then runs that release's `install`. You can also run `install` from a newer program yourself. It keeps the policy, key and address. Give `-from` and `-key` again to change those.
 
 `cooperpear-guard uninstall` removes the users, key, rules, settings, audit log and program. Add `-keep-logs` to keep the audit log. It lists any other files the two users own and leaves them for you.
 

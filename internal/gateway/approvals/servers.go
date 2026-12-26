@@ -9,6 +9,7 @@ import (
 	"cooperpear/internal/gateway/audit"
 	"cooperpear/internal/gateway/settings"
 	"cooperpear/internal/gateway/targets"
+	"cooperpear/internal/gateway/updates"
 )
 
 type serverView struct {
@@ -20,6 +21,7 @@ type serverView struct {
 	// Limit is the mode in the server's own policy, or empty if it didn't
 	// answer. Raise is the next level above it, or empty if there is none.
 	Limit, Raise settings.Level
+	Update       *updates.Notice
 }
 
 type levelView struct {
@@ -45,6 +47,9 @@ func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, e
 		p.show(w, http.StatusInternalServerError, v)
 		return
 	}
+	if p.GatewayNotice != nil {
+		v.Update = p.GatewayNotice()
+	}
 	limits := p.Modes(ctx, email, servers)
 	for _, s := range servers {
 		choice, err := p.Settings.For(s.Name, s.HostKey)
@@ -54,7 +59,11 @@ func (p *Page) servers(ctx context.Context, w http.ResponseWriter, status int, e
 			p.show(w, http.StatusInternalServerError, v)
 			return
 		}
-		v.Servers = append(v.Servers, viewOf(choice, limits[s.Name], p.Ceiling))
+		view := viewOf(choice, limits[s.Name], p.Ceiling)
+		if p.GuardNotice != nil {
+			view.Update = p.GuardNotice(s)
+		}
+		v.Servers = append(v.Servers, view)
 	}
 	p.show(w, status, v)
 }

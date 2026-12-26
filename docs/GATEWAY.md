@@ -36,7 +36,7 @@ To add a server:
 2. Copy the guard to the server and run that command there. It shows its changes first, then prints a second command with the server's host key.
 3. Run the second command on the gateway, with a name and address.
 
-Run `install` from a newer program to upgrade. Settings, servers, key and lock stay as they are. `cooperpear-gateway uninstall` removes everything, including the key and audit log. Add `-keep-logs` to keep the log. Remove the guard from each server first.
+To upgrade, run `sudo cooperpear-gateway update`. It gets the latest release and checks its signature first. Running `install` from a newer program does the same job. Settings, servers, key and lock stay as they are. `cooperpear-gateway uninstall` removes everything, including the key and audit log. Add `-keep-logs` to keep the log. Remove the guard from each server first.
 
 ## Settings
 
@@ -71,6 +71,7 @@ The file is `/etc/cooperpear-gateway/config.json`. Use `-config FILE` for anothe
 - `listen` must be a loopback IP address. The MCP address is `/mcp`. Everything else is refused.
 - `public_host` is the hostname Cloudflare serves. The tunnel must pass it on as the Host header, which it does unless you change `httpHostHeader`.
 - `own_addresses` is for extra IP addresses that lead to this gateway, for example through NAT. It finds its own interface addresses itself.
+- `check_for_updates` is on unless you set it to `false`. The gateway then asks GitHub once a day which version is the newest. It installs nothing. See [UPDATES.md](UPDATES.md).
 - `limits` is optional. The values shown are the defaults. The timeout can't go above 55 seconds, because Claude Code gives up at 60.
 
 ### Approval settings

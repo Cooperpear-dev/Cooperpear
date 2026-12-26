@@ -12,4 +12,5 @@ Nothing has been released yet. The first release will include:
 - an optional settings page to choose what Claude can do on each server, up to a limit set on that server
 - requests for access: Claude asks for what it needs, you get an email, and you approve or refuse on a signed-in page
 - an optional heartbeat that checks each server and emails you when one stops answering or a service in its policy or its website stops. It can also start a Claude Code session to look into it
+- update notices in Claude and on the settings page, one command to update, and automatic updates for the guard that are off until you turn them on
 - installers for both that show each change first, and uninstallers

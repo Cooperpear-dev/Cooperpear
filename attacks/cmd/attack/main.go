@@ -123,6 +123,7 @@ func main() {
 	pattern := flag.String("run", "", "run only the attacks whose ID matches this")
 	out := flag.String("json", "out/results.json", "where to write the results")
 	slow := flag.Bool("slow", false, "also run the attack that has to wait 10 minutes")
+	compat := flag.Bool("compat", false, "run only the checks that programs of different ages work together")
 	flag.Parse()
 	re, err := regexp.Compile(*pattern)
 	if err != nil {
@@ -149,15 +150,24 @@ func main() {
 			mu.Unlock()
 		}
 	}
+	attacks := func(list []Attack) []Attack {
+		if *compat {
+			return nil
+		}
+		return list
+	}
 	var wg sync.WaitGroup
 	for _, m := range lab.Targets {
-		wg.Go(func() { run(m, guardAttacks()) })
+		wg.Go(func() { run(m, attacks(guardAttacks())) })
 	}
 	for _, m := range lab.Spares {
-		wg.Go(func() { run(m, append(installAttacks(), gatewayInstallAttacks()...)) })
+		wg.Go(func() { run(m, attacks(append(installAttacks(), gatewayInstallAttacks()...))) })
 	}
 	wg.Wait()
-	run(lab.Gateway, append(approveAttacks(*slow), gatewayAttacks()...))
+	if *compat {
+		run(lab.Gateway, compatChecks())
+	}
+	run(lab.Gateway, attacks(append(approveAttacks(*slow), gatewayAttacks()...)))
 
 	count := map[string]int{}
 	known := 0

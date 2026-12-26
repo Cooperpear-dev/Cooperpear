@@ -12,10 +12,18 @@ import (
 	"time"
 
 	"cooperpear/internal/protocol"
+	"cooperpear/internal/version"
 )
 
-// Version is set when a release is built.
-var Version = "dev"
+// Version is set when a release is built. The linker can only set a variable
+// that has no value of its own yet, so the default comes later.
+var Version string
+
+func init() {
+	if Version == "" {
+		Version = version.Dev()
+	}
+}
 
 // Guard answers requests under one policy.
 type Guard struct {

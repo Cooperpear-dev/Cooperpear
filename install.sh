@@ -3,6 +3,7 @@
 # Downloads one CooperPear program, checks that this project's release workflow
 # signed it, and leaves it in the current folder. It needs no root and installs
 # nothing. Usage: sh install.sh gateway|guard [VERSION]
+# "sh install.sh latest" only prints the newest version.
 set -eu
 
 repo=Cooperpear-dev/cooperpear
@@ -13,10 +14,19 @@ cosign_arm64=c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977
 fail() { echo "install.sh: $*" >&2; exit 1; }
 get() { curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$2" "$1" || fail "could not download $1"; }
 
+valid() { echo "$1" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' || fail "there is no release called '$1'"; }
+newest() {
+  latest=$(curl -fsSLI --proto '=https' --tlsv1.2 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") ||
+    fail "could not find the latest release"
+  valid "${latest##*/}"
+  echo "${latest##*/}"
+}
+
 # Everything runs from main, so a download that is cut short does nothing.
 main() {
   case "${1:-}" in
     gateway | guard) program=cooperpear-$1 ;;
+    latest) newest; return ;;
     *) fail "say which program you want: sh install.sh gateway, or sh install.sh guard" ;;
   esac
   version=${2:-}
@@ -32,11 +42,9 @@ main() {
   [ ! -e "$program" ] || fail "$program is already in this folder. Move it away first"
 
   if [ -z "$version" ]; then
-    latest=$(curl -fsSLI --proto '=https' --tlsv1.2 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest") ||
-      fail "could not find the latest release"
-    version=${latest##*/}
+    version=$(newest)
   fi
-  echo "$version" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?' || fail "there is no release called '$version'"
+  valid "$version"
 
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT

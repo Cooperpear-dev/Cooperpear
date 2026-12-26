@@ -7,6 +7,7 @@
 | `cooperpear-gateway-linux-amd64`, `-arm64` | The gateway |
 | `cooperpear-guard-linux-amd64`, `-arm64` | The guard |
 | `cooperpear.spdx.json` | The SBOM: every Go module in the programs, with versions |
+| `versions.json` | The newest version, and the oldest versions with no known serious security hole. Gateways read it |
 | `SHA256SUMS` | Checksums of the files above and the licence |
 | `SHA256SUMS.sigstore.json` | The signature on `SHA256SUMS` |
 
@@ -33,10 +34,13 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 ## Make a release
 
-1. Move the changes in `CHANGELOG.md` under the new version, and merge that to `main`.
-2. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
-3. The workflow runs every test, slow ones included, then builds, signs and makes a draft release. It stops if any test fails or `scripts/launch-check.sh` finds a gap.
-4. Read the draft and publish it.
+1. Set the new version in `internal/version/VERSION`. Move the changes in `CHANGELOG.md` under it.
+2. If the release fixes a serious security hole, set the first safe versions in `release/safe.json`. Every gateway then marks older ones as urgent.
+3. Check `test/compat/supported.txt` against the rule in [UPDATES.md](UPDATES.md#how-long-a-version-is-supported). Merge all of that to `main`.
+4. Push a tag: `git tag v0.1.0 && git push origin v0.1.0`.
+5. The workflow runs every test, slow ones included, then builds, signs and makes a draft release. It stops if any test fails or `scripts/launch-check.sh` finds a gap.
+6. Read the draft and publish it. People are told within a day. Servers with automatic updates install it from the third day, so withdraw a bad release before then.
+7. Add the tag to `test/compat/supported.txt`. Set `internal/version/VERSION` to the next version.
 
 It runs only in the public repository, because signing puts the repository's name in a public log.
 

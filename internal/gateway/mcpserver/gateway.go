@@ -21,6 +21,7 @@ import (
 	"cooperpear/internal/gateway/settings"
 	"cooperpear/internal/gateway/sshx"
 	"cooperpear/internal/gateway/targets"
+	"cooperpear/internal/gateway/updates"
 	"cooperpear/internal/protocol"
 )
 
@@ -41,6 +42,10 @@ type Gateway struct {
 	Approvals *Approvals
 	// Websites holds the web address that Probe also checks, by server name.
 	Websites map[string]string
+	// Updates says when a guard or this gateway is out of date. It is nil when
+	// notices are turned off.
+	Updates *updates.Checker
+	guards  guardVersions
 
 	// The rest is for the hosted version and is empty on a self-hosted gateway.
 

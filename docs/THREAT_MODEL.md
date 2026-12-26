@@ -31,6 +31,7 @@ The project runs no servers of its own. Two companies are still in the path.
 | Anthropic | Every request Claude makes and every result it reads |
 | Cloudflare | The same traffic. It ends the TLS connection before the tunnel |
 | Your login provider | When you sign in |
+| GitHub | The IP address of your gateway, once a day, when it looks for a new version. You can turn that off |
 
 So "no third party sits in the middle" is not accurate and we must not publish it.
 Say this instead: "We run no servers. Your traffic passes through Anthropic and Cloudflare, and through nobody else we add."
@@ -95,6 +96,8 @@ The attacker has root on the gateway.
 | `allowlist` | Also run any named action, without approval | Run anything not named |
 | `shell` | Run anything as the unprivileged user | Become root, unless the server has a local flaw |
 
+They can hide or fake update notices. They can't start an update on a target or choose its version.
+
 In every mode, the design must stop them changing the policy or the authorised keys, deleting target audit entries, opening a terminal or forwarding a port.
 
 **What remains:** if the heartbeat is on, they get the token that sends its emails. If alerts can start Claude sessions, they get a token that can start that one task and send it text. It can read nothing. They can feed Claude false results. They can also use `shell` mode as a starting point for a local root exploit.
@@ -127,6 +130,8 @@ The attacker has root on one target.
 **Attacker gets:** whatever the affected part can do. In the gateway, that is case 4. In the installer, it is root on that server. In the guard, it is the guard's user.
 
 **What limits it:** few dependencies, pinned versions with checksums, `govulncheck` in CI, actions pinned to commit hashes, and signed releases that the installer verifies. The guard should use the Go standard library only, unless there is a written reason.
+
+**Our own releases:** automatic updates are off by default. With them on, a server installs a signed release without anyone looking, 3 days after it first sees it. Someone who takes over the GitHub account could use that. The program already on the server does the checking, with the script it came with. See [UPDATES.md](UPDATES.md).
 
 **What remains:** a new malicious release that no scanner knows about. `cloudflared`, OpenSSH, sudo and the operating system are also trusted, and we do not control them.
 

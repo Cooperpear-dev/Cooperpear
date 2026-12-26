@@ -71,7 +71,7 @@ func TestBuildNeedsEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, page, monitor, err := build(good, self, nil); err != nil || page != nil || monitor != nil {
+	if _, page, monitor, err := build(good, self, nil, nil); err != nil || page != nil || monitor != nil {
 		t.Fatal(page, monitor, err)
 	}
 	with := *good
@@ -81,7 +81,7 @@ func TestBuildNeedsEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	with.Heartbeat = &config.Heartbeat{EveryMinutes: 5, AccountID: strings.Repeat("a", 32), TokenFile: token, From: "a@example.com", To: []string{"b@example.com"}}
-	if _, page, monitor, err := build(&with, self, nil); err != nil || page == nil || monitor == nil {
+	if _, page, monitor, err := build(&with, self, nil, nil); err != nil || page == nil || monitor == nil {
 		t.Fatal("no approval page or no heartbeat", err)
 	}
 	for name, change := range map[string]func(*config.Config){
@@ -100,7 +100,7 @@ func TestBuildNeedsEverything(t *testing.T) {
 	} {
 		c := *good
 		change(&c)
-		if _, _, _, err := build(&c, self, nil); err == nil {
+		if _, _, _, err := build(&c, self, nil, nil); err == nil {
 			t.Errorf("started with %s", name)
 		}
 	}

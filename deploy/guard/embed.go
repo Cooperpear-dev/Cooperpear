@@ -15,4 +15,8 @@ var (
 	SSHD string
 	//go:embed user-slice.conf
 	UserSlice string
+	//go:embed cooperpear-update.service
+	UpdateService string
+	//go:embed cooperpear-update.timer
+	UpdateTimer string
 )

@@ -15,10 +15,19 @@ import (
 	"syscall"
 
 	"cooperpear/internal/gatewayinstall"
+	"cooperpear/internal/selfupdate"
+	releases "cooperpear/internal/version"
 )
 
-// version is set when a release is built.
-var version = "dev"
+// version is set when a release is built. The linker can only set a variable
+// that has no value of its own yet, so the default comes later.
+var version string
+
+func init() {
+	if version == "" {
+		version = releases.Dev()
+	}
+}
 
 const defaultConfig = "/etc/cooperpear-gateway/config.json"
 
@@ -26,6 +35,8 @@ const usage = `Usage: cooperpear-gateway [-config FILE] COMMAND
 
   install                                 set up the gateway, or upgrade it
   uninstall                               remove everything the installer added
+  update                                  get the latest release, check its
+                                          signature and upgrade to it
   serve                                   run the gateway (not as root)
   check                                   check the settings and server list
   status                                  say whether access is locked
@@ -51,7 +62,7 @@ Flags for install and uninstall:
   -alert-account, -alert-from, -alert-to  turn on the heartbeat and its emails
   -check-url NAME=https://...             also check a web address for a server
   -session-url                            let the heartbeat start Claude Code sessions
-  -yes                                    make the changes without asking
+  -yes                                    make the changes without asking (update too)
   -keep-logs                              keep the audit log (uninstall only)
 
 Flags for add and repin:
@@ -91,6 +102,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if args[0] == "install" || args[0] == "uninstall" {
 		return installCommand(args[0], args[1:], os.Stdin, out)
 	}
+	if args[0] == "update" {
+		return updateCommand(args[1:], out)
+	}
 	if len(args) == 2 && args[0] == "server" && args[1] == "invite" {
 		return gatewayinstall.Invite(out)
 	}
@@ -121,6 +135,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	}
 	return errUsage
+}
+
+func updateCommand(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("update", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	yes := flags.Bool("yes", false, "")
+	if flags.Parse(args) != nil || flags.NArg() > 0 {
+		return errUsage
+	}
+	return selfupdate.Run(selfupdate.Options{Part: "gateway", Current: version, Yes: *yes}, os.Stdin, out)
 }
 
 func installCommand(command string, args []string, in io.Reader, out io.Writer) error {

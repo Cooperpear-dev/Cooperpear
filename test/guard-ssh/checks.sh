@@ -139,6 +139,30 @@ want "locked" '"op":"info"' '.error.code == "locked"'
 cooperpear-guard unlock >/dev/null
 want "unlocked" '"op":"info"' '.info.mode == "shell"'
 
+echo "== automatic updates"
+timer() { systemctl is-active cooperpear-update.timer 2>/dev/null; }
+[ "$(timer)" != active ] && [ ! -e /etc/systemd/system/cooperpear-update.timer ] && pass "automatic updates are off at first" || fail "automatic updates are off at first" "$(timer)"
+out=$(echo no | cooperpear-guard auto-update on 2>&1); grep -q 'nothing was changed' <<<"$out" && [ "$(timer)" != active ] && pass "auto-update asks first" || fail "auto-update asks first" "$out"
+out=$(cooperpear-guard auto-update on -yes 2>&1) && [ "$(timer)" = active ] && pass "turn automatic updates on" || fail "turn automatic updates on" "$out"
+out=$(cooperpear-guard auto-update on -yes 2>&1); grep -q 'Nothing to change' <<<"$out" && pass "turning them on twice changes nothing" || fail "turning them on twice changes nothing" "$out"
+out=$(systemd-analyze verify /etc/systemd/system/cooperpear-update.service /etc/systemd/system/cooperpear-update.timer 2>&1 | grep cooperpear-update); [ -z "$out" ] && pass "systemd accepts the files" || fail "systemd accepts the files" "$out"
+su -s /bin/sh cooperpear -c 'cooperpear-guard update -yes || sudo -n /usr/local/bin/cooperpear-guard update -yes || cooperpear-guard auto-update off -yes || sudo -n /usr/local/bin/cooperpear-guard auto-update off -yes' >/dev/null 2>&1 && fail "the guard's own user cannot start an update" "" || pass "the guard's own user cannot start an update"
+want "a request cannot start an update" '"op":"update"' '.error.code == "bad_request"'
+# The real script and the timer's own command, with stand-ins for the internet and for cosign.
+bash /src/fake-release.sh v9.9.9
+out=$(cooperpear-guard update -unattended 2>&1); grep -q 'once it has been out' <<<"$out" && grep -q 9.9.9 /var/lib/cooperpear-update/seen.json && [ "$(cooperpear-guard version)" != "cooperpear-guard v9.9.9, protocol 1" ] && pass "a new release waits" || fail "a new release waits" "$out"
+sed -i 's/"since":"[0-9]*/"since":"2001/' /var/lib/cooperpear-update/seen.json
+touch /tmp/bad-signature
+systemctl start cooperpear-update.service 2>/dev/null && fail "a bad signature stops it" "$(journalctl -u cooperpear-update -n 5 --no-pager)" || pass "a bad signature stops it"
+rm /tmp/bad-signature
+systemctl start cooperpear-update.service && [ "$(cooperpear-guard version)" = "cooperpear-guard v9.9.9, protocol 1" ] && pass "the timer's service installs a signed release" || fail "the timer's service installs a signed release" "$(journalctl -u cooperpear-update -n 15 --no-pager)"
+want "it works after the update, with the same policy" '"op":"info"' '.info.guard_version == "v9.9.9" and .info.mode == "shell"'
+bash /src/fake-release.sh v9.9.8
+out=$(cooperpear-guard update -yes 2>&1); grep -q 'nothing to do' <<<"$out" && [ "$(cooperpear-guard version)" = "cooperpear-guard v9.9.9, protocol 1" ] && pass "it never goes back to an older release" || fail "it never goes back to an older release" "$out"
+bash /src/fake-release.sh off
+out=$(cooperpear-guard auto-update off -yes 2>&1) && [ "$(timer)" != active ] && [ ! -e /etc/systemd/system/cooperpear-update.service ] && pass "turn automatic updates off" || fail "turn automatic updates off" "$out"
+cooperpear-guard auto-update on -yes >/dev/null 2>&1 # Uninstall has to clear this up.
+
 echo "== limits, upgrade and uninstall"
 ask "$(cmd 'sleep 20' | sed 's/run_command/start_job/')" >/dev/null
 systemctl show "user-$(id -u cooperpear).slice" -p TasksMax | grep -q '=1024$' && pass "the process limit applies" || fail "the process limit applies" "$(systemctl show "user-$(id -u cooperpear).slice" -p TasksMax)"

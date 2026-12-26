@@ -47,7 +47,10 @@ type Config struct {
 	// Heartbeat is optional. With it, the gateway checks each server regularly
 	// and sends an email when something changes.
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
-	Limits    Limits     `json:"limits"`
+	// CheckForUpdates is on unless it is set to false. The gateway then asks
+	// GitHub once a day which version is the newest. It never installs one.
+	CheckForUpdates *bool  `json:"check_for_updates,omitempty"`
+	Limits          Limits `json:"limits"`
 }
 
 // Access describes the Cloudflare Access application in front of the gateway.

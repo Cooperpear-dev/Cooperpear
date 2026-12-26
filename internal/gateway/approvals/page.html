@@ -10,13 +10,16 @@
 <main>
 {{define "text"}}{{range plain .}}{{if .Odd}}<span class="odd">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 {{define "what"}}{{if .Request.Command}}{{if eq .Request.Op "start_job"}}Start a job{{else}}Run a command{{end}}{{else}}{{if eq .Request.Op "start_job"}}Start {{.Request.Action}} as a job{{else}}Run {{.Request.Action}}{{end}}{{end}} on {{.Request.Server}}{{end}}
+{{define "update"}}<p class="update{{if .Urgent}} urgent{{end}}">{{.Text}}{{if .Command}}<br><code>{{.Command}}</code>{{end}}</p>{{end}}
 <nav><a href="/" aria-current="{{if .Settings}}false{{else}}page{{end}}">Requests</a><a href="/servers" aria-current="{{if .Settings}}page{{else}}false{{end}}">Servers</a>{{range .Links}}<a href="{{.Href}}">{{.Text}}</a>{{end}}</nav>
 {{if .Message}}<p class="card message" role="status">{{.Message}}</p>{{end}}
 {{if .Settings}}
 <h1>What Claude can do</h1>
+{{with .Update}}{{template "update" .}}{{end}}
 {{range $s := .Servers}}
 <form class="card server" method="post" action="/servers/{{.Name}}">
 <h2>{{.Name}}</h2>
+{{with .Update}}{{template "update" .}}{{end}}
 <fieldset>
 <legend class="soft">Access</legend>
 {{range .Levels}}<label class="{{if .Blocked}}blocked{{end}}">
@@ -56,6 +59,7 @@
 <p class="first">{{if $.Access.Buttons}}Part of this is past the limit set on the server, so after you approve, sign in to the server and run:{{else}}This is past the limit set on the server. To allow it, sign in to the server and run:{{end}}</p>
 {{range .}}<p><code>{{.}}</code></p>{{end}}
 <p class="soft">It shows each change and waits for your yes. The change on the server stays until you undo it there.</p>
+<p class="soft">If the server does not know the command, its CooperPear is older. Update it first, then run the command again.</p>
 </div>
 {{end}}{{end}}
 {{if .Waiting}}

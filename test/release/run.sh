@@ -16,6 +16,7 @@ case "$(uname -m)" in x86_64) arch=amd64 ;; *) arch=arm64 ;; esac
 for part in gateway guard; do
   dist/cooperpear-$part-linux-$arch version | grep -q 'v9\.9\.9' && pass "$part knows its version" || fail "$part knows its version" ""
 done
+jq -e '.latest == "v9.9.9" and (.safe_guard | startswith("v")) and (.safe_gateway | startswith("v"))' dist/versions.json >/dev/null && grep -q " versions.json$" dist/SHA256SUMS && pass "it says which versions are safe" || fail "it says which versions are safe" "$(cat dist/versions.json)"
 (cd dist && sha256sum -c --quiet SHA256SUMS) && pass "checksums match" || fail "checksums match" ""
 
 real=$(command -v curl)
@@ -55,6 +56,7 @@ fresh
 out=$(run gateway) && cmp -s "$work/in/cooperpear-gateway" "dist/cooperpear-gateway-linux-$arch" && pass "a good release is saved" || fail "a good release is saved" "$out"
 grep -q -- '--certificate-identity https://github.com/[^ ]*/cooperpear/.github/workflows/release.yml@refs/tags/v9.9.9 ' "$work/cosign-args" &&
   pass "the signer must be the release workflow for that version" || fail "the signer must be the release workflow for that version" "$(cat "$work/cosign-args")"
+[ "$(run latest)" = v9.9.9 ] && pass "it can say which version is the newest" || fail "it can say which version is the newest" "$(run latest)"
 out=$(run gateway) && fail "it does not replace a file" "$out" || pass "it does not replace a file"
 fresh; echo x >> "$work/served/cooperpear-guard-linux-$arch"; refuses "a changed program" "wrong checksum" guard
 fresh; echo bad > "$work/served/SHA256SUMS.sigstore.json"; refuses "a bad signature" "signature is not valid" guard

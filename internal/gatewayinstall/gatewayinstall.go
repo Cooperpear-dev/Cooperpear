@@ -32,6 +32,7 @@ import (
 	"cooperpear/internal/gateway/sshx"
 	"cooperpear/internal/gateway/targets"
 	"cooperpear/internal/install"
+	"cooperpear/internal/selfupdate"
 )
 
 const (
@@ -481,6 +482,7 @@ func Uninstall(o Options, in io.Reader, out io.Writer) error {
 		plan.Remove(logDir)
 	}
 	plan.Remove(stateDir)
+	plan.Remove(selfupdate.StateDir)
 	if _, err := user.Lookup(account); err == nil {
 		plan.Add("Delete the user "+account, func() error { return install.DeleteUser(account) })
 	}

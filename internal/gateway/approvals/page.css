@@ -37,6 +37,8 @@ label.blocked{opacity:.55;cursor:default}
 .server button{margin-top:.75rem}
 code{font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
 .server p{margin-bottom:0}
+main .update{border-left:4px solid var(--go);padding:.25rem .75rem;margin:0 0 1rem;overflow-wrap:anywhere}
+.update.urgent{border-color:var(--stop)}
 form{flex-wrap:wrap;margin-bottom:1rem}
 .first{margin-top:0}
 .reason{margin-bottom:0;overflow-wrap:anywhere}
