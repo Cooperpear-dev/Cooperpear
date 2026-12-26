@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "mode": "MODE",
+  "read_paths": ["/srv/app"],
+  "logs": [{"name": "demo", "unit": "demo.service"}],
+  "services": ["demo.service"],
+  "actions": [
+    {"name": "restart-demo", "title": "Restart the demo service", "argv": ["/usr/bin/systemctl", "restart", "demo.service"], "sudo": true},
+    {"name": "slow-root", "title": "A root script that hangs", "argv": ["/srv/slow-root"], "sudo": true, "timeout_seconds": 2},
+    {"name": "slow-job", "title": "The same script as a job", "argv": ["/srv/slow-root"], "sudo": true, "timeout_seconds": 600}
+  ],
+  "limits": {"command_seconds": 4, "job_seconds": 60, "requests_per_minute": 600}
+}

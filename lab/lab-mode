@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+# Sets the policy mode on a lab target, as an administrator would.
+set -eu
+new=$(sed "s/MODE/$1/" /lab/policy.json)
+printf '%s\n' "$new" > /etc/cooperpear/guard.json
+cooperpear-guard apply -yes > /dev/null

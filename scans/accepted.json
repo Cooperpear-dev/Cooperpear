@@ -1,0 +1,318 @@
+[
+  {
+    "tool": "gosec",
+    "rule": "G304",
+    "files": [
+      "internal/gateway/config/config.go",
+      "internal/gateway/fsutil/fsutil.go",
+      "internal/gateway/targets/self.go",
+      "internal/guard/jobs.go",
+      "internal/guard/status.go"
+    ],
+    "why": "Opens a path held in a variable. Every one is a fixed path or is checked first. The attacks in attacks/ test read_file, the only path a caller can choose."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G204",
+    "files": [
+      "internal/guard/admin.go",
+      "internal/guard/jobs.go",
+      "internal/guard/run.go"
+    ],
+    "why": "Running programs is the guard's job. The arguments come from the policy or go to shell-exec as data."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G104",
+    "files": [
+      "cmd/cooperpear-gateway/serve.go",
+      "internal/gateway/audit/audit.go",
+      "internal/gateway/fsutil/fsutil.go",
+      "internal/gateway/sshtest/sshtest.go",
+      "internal/gateway/sshx/sshx.go",
+      "internal/gateway/targets/self.go",
+      "internal/guard/jobs.go"
+    ],
+    "why": "Close errors on connections and locks that are being given up anyway."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G103",
+    "files": [
+      "internal/guard/files.go"
+    ],
+    "why": "openat2 has no wrapper in the standard library. Read by hand: the pointers live only inside the call."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G115",
+    "files": [
+      "internal/guard/status.go"
+    ],
+    "why": "The kernel never reports a negative block size."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G115",
+    "files": [
+      "internal/gateway/targets/self.go"
+    ],
+    "why": "The port is checked to be 1 to 65535 when the server list loads."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G302",
+    "files": [
+      "internal/guard/admin.go"
+    ],
+    "why": "The lock file is empty and the guard's user has to see it."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G302",
+    "files": [
+      "internal/gateway/audit/audit.go"
+    ],
+    "why": "The log's group may read it, as docs/GATEWAY.md says."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "go.lang.security.audit.unsafe.use-of-unsafe-block",
+    "files": [
+      "internal/guard/files.go"
+    ],
+    "why": "The same openat2 call as G103."
+  },
+  {
+    "tool": "trivy",
+    "rule": "DS-0002",
+    "files": [
+      "test/guard-ssh/Dockerfile"
+    ],
+    "why": "Systemd has to start as root. It is a throwaway test machine."
+  },
+  {
+    "tool": "trivy",
+    "rule": "DS-0002",
+    "files": [
+      "lab/Dockerfile"
+    ],
+    "why": "Systemd has to start as root. It is a throwaway test machine."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G204",
+    "files": [
+      "internal/install/install.go"
+    ],
+    "why": "The installer only runs system tools by fixed name, with a fixed PATH and no shell."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G304",
+    "files": [
+      "internal/install/install.go",
+      "internal/guardinstall/guardinstall.go"
+    ],
+    "why": "Fixed paths in folders only root can write to, and the installer's own program."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G703",
+    "files": [
+      "internal/guardinstall/guardinstall.go"
+    ],
+    "why": "Fixed paths, or a new private temporary folder."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G301",
+    "files": [
+      "internal/guardinstall/guardinstall.go"
+    ],
+    "why": "Ordinary system folders, and /run/sshd, which sshd needs. None holds a secret."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G302",
+    "files": [
+      "internal/install/install.go"
+    ],
+    "why": "Only creates /etc/cron.deny, a list of user names that is meant to be readable."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G306",
+    "files": [
+      "internal/guardinstall/guardinstall.go"
+    ],
+    "why": "Settings for sshd and systemd, with no secret in them, and a copy of the sudo rules in a private folder."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "go.lang.security.audit.crypto.use_of_weak_rsa_key.use-of-weak-rsa-key",
+    "files": [
+      "attacks/cmd/access/main.go",
+      "attacks/cmd/attack/gateway.go"
+    ],
+    "why": "Test keys for the lab's stand-in for Access, the size Cloudflare uses. They live as long as the lab."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "go.lang.security.audit.crypto.insecure_ssh.avoid-ssh-insecure-ignore-host-key",
+    "files": [
+      "attacks/cmd/attack/lab.go"
+    ],
+    "why": "The attacker does not check who it attacks. It can only reach the lab's own machines."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "dockerfile.security.missing-user.missing-user",
+    "files": [
+      "lab/Dockerfile"
+    ],
+    "why": "The same as DS-0002. Systemd has to start as root."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G304",
+    "files": [
+      "internal/gatewayinstall/gatewayinstall.go"
+    ],
+    "why": "Fixed paths in folders only root can write to, and the installer's own program."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G302",
+    "files": [
+      "internal/gatewayinstall/gatewayinstall.go"
+    ],
+    "why": "The SSH key is 0440 so the gateway's own group can read it. The install-gw-key attack checks that nobody else can."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G122",
+    "files": [
+      "internal/install/install.go"
+    ],
+    "why": "Gives a kept log to root. It runs after the only user who could write there is stopped and deleted, and it changes links themselves, not what they point to."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G203",
+    "files": [
+      "internal/gateway/approvals/page.go"
+    ],
+    "why": "Only the page's own style sheet, built into the program. The approve-page-text attack checks everything else is escaped."
+  },
+  {
+    "tool": "trivy",
+    "rule": "licence",
+    "files": [
+      "site/package-lock.json"
+    ],
+    "licences": [
+      "LGPL-3.0-or-later",
+      "MPL-2.0",
+      "Apache-2.0 AND LGPL-3.0-or-later",
+      "Apache-2.0 AND LGPL-3.0-or-later AND MIT"
+    ],
+    "why": "The marketing site's build tools (the sharp image codecs and lightningcss). LGPL-3.0, MPL-2.0 and Apache-2.0 all work with AGPL-3.0 for us as a distributor: we ship them unchanged, not statically bound. The site thread records the licence check in docs/SITE.md. A new or different licence here still shows as new."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G304",
+    "files": [
+      "hosted/cmd/cooperpear-hosted/main.go",
+      "hosted/vault/tenant.go",
+      "hosted/vault/vault.go"
+    ],
+    "why": "Paths come from the command line and settings, or are fixed names in a customer's folder. ticket.ValidID allows only 26 letters and digits as the folder's name."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G703",
+    "files": [
+      "hosted/cmd/cooperpear-hosted/main.go",
+      "hosted/test/add/main.go"
+    ],
+    "why": "Paths come from the command line of whoever runs the program."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G704",
+    "files": [
+      "hosted/web/billing.go"
+    ],
+    "why": "The host is always api.stripe.com. Subscription IDs are checked by a pattern before they go in the path."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G705",
+    "files": [
+      "hosted/vault/enrol.go"
+    ],
+    "why": "The reply is plain text, not HTML."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G114",
+    "files": [
+      "hosted/test/add/main.go"
+    ],
+    "why": "A test, on a private bridge."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G203",
+    "files": [
+      "hosted/web/server.go"
+    ],
+    "why": "The styles are a constant."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G202",
+    "files": [
+      "hosted/web/store.go"
+    ],
+    "why": "The joined parts are constants and one of two fixed table names. Values are always parameters."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G710",
+    "files": [
+      "hosted/web/oauth.go",
+      "hosted/web/account.go"
+    ],
+    "why": "The first goes only to a client's own published address, and TestAccessRequestsAreChecked covers it. The second is the address Stripe gave us."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G104",
+    "files": [
+      "hosted/cmd/cooperpear-hosted/main.go",
+      "hosted/vault/vault.go",
+      "hosted/web/store.go",
+      "hosted/web/vault.go"
+    ],
+    "why": "Close errors on files and connections that are being given up anyway."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "go.lang.security.injection.open-redirect.open-redirect",
+    "files": [
+      "hosted/web/account.go",
+      "hosted/web/server.go"
+    ],
+    "why": "One is the address Stripe gave us. The other passes localPath, which TestLocalPath covers."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "generic.html-templates.security.var-in-href.var-in-href",
+    "files": [
+      "internal/gateway/approvals/page.html"
+    ],
+    "why": "The links are constants in the code, never input. html/template also blocks javascript addresses."
+  }
+]

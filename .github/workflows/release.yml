@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Pushing a version tag makes a signed draft release. A person publishes it.
+# docs/RELEASES.md explains.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  test:
+    # Signing writes the repository's name to a public log, so never from a private one.
+    if: github.repository == 'Cooperpear-dev/cooperpear' && !github.event.repository.private
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The tag must be on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - run: scripts/launch-check.sh
+      - run: scripts/build-release.sh "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The only job that can sign or write. It runs no code from this repository.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      # The same version and checksum as in install.sh.
+      COSIGN: https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64
+      COSIGN_SUM: 51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Get cosign
+        run: |
+          curl -fsSL --retry 3 -o cosign "$COSIGN"
+          echo "$COSIGN_SUM  cosign" | sha256sum -c -
+          chmod +x cosign
+      - name: Sign
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          ./cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          ./cosign verify-blob --bundle dist/SHA256SUMS.sigstore.json \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            dist/SHA256SUMS
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--draft --verify-tag --title "CooperPear $GITHUB_REF_NAME" --notes "See CHANGELOG.md. No independent audit has been done.")
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" dist/*

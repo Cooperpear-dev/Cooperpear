@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The disposable lab. Start it with lab/lab.sh up, not directly.
+# The network has no way out, and uses an address range reserved for examples.
+name: cooperpear-lab
+
+x-machine: &machine
+  privileged: true # Systemd needs this in a container. Run the lab on a machine you can throw away.
+  cgroup: private
+  init: false
+  pids_limit: 4000
+  mem_limit: 2g
+  environment: { container: docker }
+  tmpfs: [/run, /run/lock, /tmp]
+
+services:
+  gateway:
+    <<: *machine
+    image: cooperpear-lab:ubuntu
+    build: { context: ., args: { BASE: "ubuntu:26.04" } }
+    hostname: gateway
+    networks: { lab: { ipv4_address: 192.0.2.10 } }
+    extra_hosts: ["lab-team.cloudflareaccess.com:192.0.2.5"]
+  target-a:
+    <<: *machine
+    image: cooperpear-lab:ubuntu
+    hostname: target-a
+    networks: { lab: { ipv4_address: 192.0.2.21 } }
+    depends_on: [gateway]
+  target-b:
+    <<: *machine
+    image: cooperpear-lab:debian
+    build: { context: ., args: { BASE: "debian:13" } }
+    hostname: target-b
+    networks: { lab: { ipv4_address: 192.0.2.22 } }
+  # A machine that should not be able to reach anything useful.
+  intruder:
+    <<: *machine
+    image: cooperpear-lab:debian
+    hostname: intruder
+    networks: { lab: { ipv4_address: 192.0.2.66 } }
+    depends_on: [target-b]
+  # Stands in for Cloudflare Access: signing keys, and good and bad tokens.
+  access:
+    <<: *machine
+    image: cooperpear-lab:debian
+    hostname: access
+    networks: { lab: { ipv4_address: 192.0.2.5 } }
+    depends_on: [target-b]
+  # Empty servers, for the installer to be tested on.
+  spare-a:
+    <<: *machine
+    image: cooperpear-lab:ubuntu
+    hostname: spare-a
+    networks: { lab: { ipv4_address: 192.0.2.31 } }
+    depends_on: [gateway]
+  spare-b:
+    <<: *machine
+    image: cooperpear-lab:debian
+    hostname: spare-b
+    networks: { lab: { ipv4_address: 192.0.2.32 } }
+    depends_on: [target-b]
+
+networks:
+  lab:
+    internal: true
+    ipam: { config: [{ subnet: 192.0.2.0/24, gateway: 192.0.2.1 }] }

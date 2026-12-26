@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CooperPear</title>
+<style>{{css}}</style>
+</head>
+<body>
+<main>
+{{define "text"}}{{range plain .}}{{if .Odd}}<span class="odd">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
+{{define "what"}}{{if .Request.Command}}{{if eq .Request.Op "start_job"}}Start a job{{else}}Run a command{{end}}{{else}}{{if eq .Request.Op "start_job"}}Start {{.Request.Action}} as a job{{else}}Run {{.Request.Action}}{{end}}{{end}} on {{.Request.Server}}{{end}}
+<nav><a href="/" aria-current="{{if .Settings}}false{{else}}page{{end}}">Requests</a><a href="/servers" aria-current="{{if .Settings}}page{{else}}false{{end}}">Servers</a>{{range .Links}}<a href="{{.Href}}">{{.Text}}</a>{{end}}</nav>
+{{if .Message}}<p class="card message" role="status">{{.Message}}</p>{{end}}
+{{if .Settings}}
+<h1>What Claude can do</h1>
+{{range $s := .Servers}}
+<form class="card server" method="post" action="/servers/{{.Name}}">
+<h2>{{.Name}}</h2>
+<fieldset>
+<legend class="soft">Access</legend>
+{{range .Levels}}<label class="{{if .Blocked}}blocked{{end}}">
+{{- if .Blocked}}<input type="radio" name="level" value="{{.Value}}" disabled>
+{{- else if .Chosen}}<input type="radio" name="level" value="{{.Value}}" checked>
+{{- else}}<input type="radio" name="level" value="{{.Value}}">{{end -}}
+<span><b>{{.Name}}</b><br><span class="soft">{{.About}}</span></span></label>
+{{end}}</fieldset>
+{{if .Until}}<p class="soft">This level ends at {{.Until}} UTC. After that it is {{.After}}. Saving here makes your choice permanent.</p>{{end}}
+<label>{{if .Ask}}<input type="checkbox" name="ask" value="yes" checked>{{else}}<input type="checkbox" name="ask" value="yes">{{end}}<span><b>Ask me before each change</b><br><span class="soft">Claude sends you a link to approve. Reading never asks.</span></span></label>
+<button class="go">Save</button>
+{{if not .Limit}}<p class="soft">This server did not answer, so its own limit is not shown. The limit still applies.</p>
+{{else if .Raise}}<p class="soft">The greyed out choices are above the limit set on this server. To raise it, sign in to the server and run <code>sudo cooperpear-guard limit {{.Raise}}</code></p>{{end}}
+</form>
+{{else}}{{if not .Message}}<p class="card">There are no servers yet. {{if .AddServer}}<a href="{{.AddServer}}">Add a server</a>{{else}}On the gateway, run <code>sudo cooperpear-gateway server invite</code>{{end}}</p>{{end}}{{end}}
+{{if and .AddServer .Servers}}<p><a href="{{.AddServer}}">Add a server</a></p>{{end}}
+{{else}}
+{{with .Access}}
+<h1>Claude wants more access to {{.Server}}</h1>
+<div class="card">
+<dl>
+<dt>Asked by</dt><dd>{{.Email}}, through Claude</dd>
+<dt>Access now</dt><dd>{{.NowName}}</dd>
+{{if .Level}}<dt>Wants</dt><dd><b>{{.WantName}}</b>. {{.WantAbout}}{{if .Asks}} Claude still asks you before each change.{{else}} <b>Claude won't ask you before each change</b>, because you turned that off for this server.{{end}}</dd>{{end}}
+{{if .Folders}}<dt>Read folders</dt><dd>{{range .Folders}}<code>{{.}}</code><br>{{end}}<span class="soft">Claude could read any file in them that the server's CooperPear user can read, apart from names that often hold secrets.</span></dd>{{end}}
+{{if .Logs}}<dt>Read logs of</dt><dd>{{range .Logs}}<code>{{.}}</code><br>{{end}}</dd>{{end}}
+<dt>State</dt><dd>{{.State}}{{if .By}}, {{.By}}{{end}}</dd>
+{{if .Waiting}}<dt>Expires</dt><dd>{{.Expires.UTC.Format "15:04 on 2 January"}} UTC</dd>{{end}}
+</dl>
+</div>
+<div class="card">
+<p class="soft first">Claude's reason, in Claude's words. Text it read somewhere may have shaped this, so go by the list above.</p>
+<p class="reason">{{template "text" .Reason}}</p>
+</div>
+{{if or .Waiting (and .Level (eq .State "approved"))}}{{with .Commands}}
+<div class="card">
+<p class="first">{{if $.Access.Buttons}}Part of this is past the limit set on the server, so after you approve, sign in to the server and run:{{else}}This is past the limit set on the server. To allow it, sign in to the server and run:{{end}}</p>
+{{range .}}<p><code>{{.}}</code></p>{{end}}
+<p class="soft">It shows each change and waits for your yes. The change on the server stays until you undo it there.</p>
+</div>
+{{end}}{{end}}
+{{if .Waiting}}
+<form method="post" action="/access/{{.ID}}">
+{{if .Buttons}}<button class="go" name="answer" value="always">Approve</button>
+{{if .Brief}}<button class="go" name="answer" value="brief">Approve for 1 hour</button>{{end}}
+{{else}}<button class="go" name="answer" value="done">I've run the command</button>{{end}}
+<button class="stop" name="answer" value="refuse">Refuse</button>
+</form>
+{{end}}
+<p><a href="/">All requests</a></p>
+{{else}}
+{{with .Item}}
+<h1>{{template "what" .}}</h1>
+<div class="card">
+<dl>
+<dt>Server</dt><dd>{{.Request.Server}}</dd>
+<dt>Asked by</dt><dd>{{.Request.Email}}, through Claude</dd>
+{{if .Request.Action}}<dt>Action</dt><dd>{{.Request.Action}}</dd>
+<dt>Server's description</dt><dd>{{template "text" .Title}}</dd>{{end}}
+<dt>State</dt><dd>{{.State}}{{if .By}}, {{.By}}{{end}}</dd>
+{{if eq .State "waiting"}}<dt>Expires</dt><dd>{{.Expires.UTC.Format "15:04"}} UTC</dd>{{end}}
+</dl>
+{{if .Request.Command}}
+<ol class="code">{{range lines .Request.Command}}<li><span class="n">{{.N}}</span><span class="t">{{range .Pieces}}{{if .Odd}}<span class="odd">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</span></li>{{end}}</ol>
+<p class="soft">Highlighted parts are characters that can be hard to see or easy to mistake.</p>
+{{end}}
+{{if eq .State "waiting"}}
+<form method="post" action="/r/{{.ID}}">
+<button class="go" name="answer" value="approve">Approve once</button>
+<button class="stop" name="answer" value="refuse">Refuse</button>
+</form>
+{{end}}
+</div>
+<p><a href="/">All requests</a></p>
+{{else}}
+<h1>Requests</h1>
+<div class="card">
+{{if or .Items .Wants}}<ul>{{range .Wants}}<li class="row"><a href="/access/{{.ID}}">More access to {{.Server}}</a><br><span class="soft">{{.State}}, asked at {{.Created.UTC.Format "15:04"}} UTC</span></li>{{end}}{{range .Items}}<li class="row"><a href="/r/{{.ID}}">{{template "what" .}}</a><br><span class="soft">{{.State}}, asked at {{.Created.UTC.Format "15:04"}} UTC</span></li>{{end}}</ul>
+{{else if .Message}}<p><a href="/">All requests</a></p>
+{{else}}<p>Nothing is waiting for you.</p>{{end}}
+</div>
+{{end}}
+{{end}}
+{{end}}
+<p class="soft">Signed in as {{.Email}}. {{if not .Settings}}Approve only what you asked Claude to do. {{end}}This page can't protect you if the gateway itself is hacked.</p>
+</main>
+</body>
+</html>

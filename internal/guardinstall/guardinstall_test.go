@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package guardinstall
+
+import (
+	"bufio"
+	"io"
+	"reflect"
+	"strings"
+	"testing"
+
+	"cooperpear/internal/guard"
+)
+
+const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+func TestKeyLine(t *testing.T) {
+	got, err := keyLine("192.0.2.10, 2001:db8::1", key+" root@gateway")
+	want := `restrict,from="192.0.2.10,2001:db8::1",command="/usr/local/bin/cooperpear-guard" ` + key + "\n"
+	if err != nil || got != want {
+		t.Fatalf("%q %v", got, err)
+	}
+	if quoted(got) != "192.0.2.10,2001:db8::1" {
+		t.Fatal(quoted(got))
+	}
+	for name, c := range map[string][2]string{
+		"no address":        {"", key},
+		"host name":         {"gateway.example.com", key},
+		"any address":       {"0.0.0.0", key},
+		"pattern":           {"192.0.2.*", key},
+		"range":             {"192.0.2.0/24", key},
+		"injected option":   {`192.0.2.1",command="/bin/sh`, key},
+		"no key":            {"192.0.2.1", ""},
+		"private key":       {"192.0.2.1", "-----BEGIN OPENSSH PRIVATE KEY-----"},
+		"other key type":    {"192.0.2.1", strings.Replace(key, "ed25519", "rsa", 1)},
+		"damaged key":       {"192.0.2.1", key[:60]},
+		"option in the key": {"192.0.2.1", `command="/bin/sh" ` + key},
+	} {
+		if line, err := keyLine(c[0], c[1]); err == nil {
+			t.Errorf("%s: accepted as %q", name, line)
+		}
+	}
+	if line, err := keyLine("192.0.2.1", key+"\nssh-ed25519 AAAA"); err != nil || strings.Count(line, "\n") != 1 {
+		t.Errorf("a second line got through: %q %v", line, err)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	for s, want := range map[string]bool{
+		"port 22\n": true,
+		"allowusers root\nallowusers cooperpear\n": true,
+		"allowusers root\n":                        false,
+		"allowusers cooperpear-run\n":              false,
+	} {
+		if allowed(s, "allowusers") != want {
+			t.Errorf("%q", s)
+		}
+	}
+}
+
+func TestSetLimit(t *testing.T) {
+	policy := `{"version":1, "mode" : "read-only", "read_paths":["/srv/mode"],
+  "actions":[{"name":"a","title":"The \"mode\": \"shell\" trick","argv":["/bin/echo","\"mode\":\"shell\""]}]}`
+	got, err := setLimit([]byte(policy), "allowlist")
+	if want := strings.Replace(policy, `"read-only"`, `"allowlist"`, 1); err != nil || string(got) != want {
+		t.Fatalf("%s %v", got, err)
+	}
+	if got, err := setLimit([]byte(`{"version":1}`), "shell"); err != nil || !strings.Contains(string(got), `"mode": "shell"`) {
+		t.Errorf("%s %v", got, err)
+	}
+	if got, err := setLimit([]byte(defaultPolicy), "read-only"); err != nil || string(got) != defaultPolicy {
+		t.Errorf("%s %v", got, err)
+	}
+	for policy, limit := range map[string]string{defaultPolicy: "root", `{"version":1,"mode":"x"}`: "shell", `{"version":1,"\u006dode":"shell"}`: "read-only"} {
+		if got, err := setLimit([]byte(policy), limit); err == nil {
+			t.Errorf("accepted %s", got)
+		}
+	}
+}
+
+func TestAskLimit(t *testing.T) {
+	for answer, want := range map[string]string{"": "read-only", "\n": "read-only", "1\n": "read-only", "2\n": "allowlist", " 3 \n": "shell", "yes\n": ""} {
+		got, err := askLimit(bufio.NewReader(strings.NewReader(answer)), io.Discard)
+		if got != want || (err != nil) != (want == "") {
+			t.Errorf("%q: %q %v", answer, got, err)
+		}
+	}
+}
+
+func TestAddReads(t *testing.T) {
+	policy := `{"version":1,"mode":"allowlist","read_paths":["/srv/a"],"logs":[{"name":"nginx","unit":"nginx.service"}],
+  "actions":[{"name":"a","title":"A <b>","argv":["/bin/echo","x"]}]}`
+	got, err := addReads([]byte(policy), []string{"/srv/a", "/srv/b"}, []string{"nginx.service", "nginx.timer", "Nginx.service", "a@b.service"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := guard.ParsePolicy([]byte(policy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := guard.ParsePolicy(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.Services = []string{}
+	before.ReadPaths = append(before.ReadPaths, "/srv/b")
+	before.Logs = append(before.Logs, guard.LogSource{Name: "nginx-timer", Unit: "nginx.timer"},
+		guard.LogSource{Name: "nginx-2", Unit: "Nginx.service"}, guard.LogSource{Name: "a-b", Unit: "a@b.service"})
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("%+v", after)
+	}
+	if same, err := addReads([]byte(policy), []string{"/srv/a"}, []string{"nginx.service"}); err != nil || string(same) != policy {
+		t.Errorf("rewrote the policy for nothing: %s %v", same, err)
+	}
+	for _, c := range [][2][]string{{nil, nil}, {{"/"}, nil}, {{"/root/.ssh"}, nil}, {{"/srv/../etc"}, nil}, {{"srv"}, nil}, {nil, {"nginx"}}, {nil, {"*.service"}}, {nil, {"-x.service"}}} {
+		if got, err := addReads([]byte(policy), c[0], c[1]); err == nil {
+			t.Errorf("accepted %v: %s", c, got)
+		}
+	}
+}

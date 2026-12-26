@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Install report
+description: How the install went, good or bad
+labels: [install]
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Remove hostnames, IP addresses, emails and keys.
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Ubuntu 24.04, arm64
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options: ["Yes, from the README alone", "Yes, with help or guessing", "No"]
+    validations: { required: true }
+  - type: textarea
+    id: where
+    attributes:
+      label: Where did you get stuck, or have to guess?

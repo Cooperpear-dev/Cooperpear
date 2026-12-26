@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+[Unit]
+Description=CooperPear gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/cooperpear-gateway serve
+User=cooperpear-gateway
+Group=cooperpear-gateway
+Restart=on-failure
+RestartSec=5
+UMask=0027
+
+# The only folders it can write to: its log, and the access settings.
+LogsDirectory=cooperpear-gateway
+LogsDirectoryMode=0750
+StateDirectory=cooperpear-gateway
+StateDirectoryMode=0750
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# AF_NETLINK is how it lists its own addresses, to refuse itself as a target.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+# No core dump may hold the key.
+LimitCORE=0
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

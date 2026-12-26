@@ -1,0 +1,15 @@
+{
+  "listen": "127.0.0.1:8717",
+  "public_host": "mcp.example.com",
+  "access": {
+    "team_domain": "lab-team.cloudflareaccess.com",
+    "audience": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "allowed_emails": ["will@example.com"]
+  },
+  "ssh": {"user": "cooperpear", "key_file": "/etc/cooperpear-gateway/ssh_key"},
+  "servers_file": "/etc/cooperpear-gateway/servers.json",
+  "lock_file": "/etc/cooperpear-gateway/lock",
+  "audit_log": "/var/log/cooperpear-gateway/audit.jsonl",
+  "own_addresses": [],
+  "limits": {"requests_per_minute": 300, "concurrent_calls": 4, "call_timeout_seconds": 20}
+}

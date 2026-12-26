@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Bug
+description: Something does not work as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Got past a limit, or saw a key in some output?** Don't post it here. Use **Report a vulnerability** in the Security tab.
+
+        This issue is public. Remove hostnames, IP addresses, emails and keys.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options: [Gateway, Guard, install.sh, Test lab or attack suite, Docs]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `cooperpear-gateway version` or `cooperpear-guard version`
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Debian 13, x86-64
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it ourselves?
+    validations: { required: true }

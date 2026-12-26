@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The standard rules, less the made-up keys that test redaction. It names files
+# and not commits, so it also works in a copy without the old history.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up private keys in the redaction tests"
+targetRules = ["private-key"]
+paths = ['''^internal/clean/clean_test\.go$''', '''^attacks/cmd/attack/guard_request\.go$''']

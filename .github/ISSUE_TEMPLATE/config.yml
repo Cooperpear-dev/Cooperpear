@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/Cooperpear-dev/cooperpear/security/advisories/new
+    about: Tell us privately. Don't open an issue.
+  - name: Ask a question or suggest an idea
+    url: https://github.com/Cooperpear-dev/cooperpear/discussions
+    about: Use Discussions.

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "mode": "MODE",
+  "read_paths": ["/srv/app"],
+  "logs": [{"name": "demo", "unit": "demo.service"}],
+  "services": ["demo.service"],
+  "actions": [
+    {"name": "restart-demo", "title": "Restart the demo service", "argv": ["/usr/bin/systemctl", "restart", "demo.service"], "sudo": true},
+    {"name": "say", "title": "Print fixed arguments", "argv": ["/usr/bin/printf", "%s|", "a b", "$(id)", ";id"]},
+    {"name": "say-root", "title": "Print fixed arguments as root", "argv": ["/usr/bin/printf", "%s|", "a b", "$(id)", ";id", "*", "\\"], "sudo": true},
+    {"name": "slow-root", "title": "A root script that hangs", "argv": ["/usr/local/sbin/lab-slow"], "sudo": true, "timeout_seconds": 2}
+  ],
+  "limits": {"command_seconds": 5, "job_seconds": 8, "concurrent": 2, "requests_per_minute": 600}
+}
