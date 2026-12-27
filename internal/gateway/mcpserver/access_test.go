@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"cooperpear/internal/protocol"
 )
 
 var accessRE = regexp.MustCompile(`https://approve\.example\.com(/access/[A-Z2-7]{26})`)
@@ -306,5 +308,75 @@ func TestAccessWithoutEmail(t *testing.T) {
 	}
 	if code, page := r.answer(t, path, "always"); code != 409 || !strings.Contains(page, "removed") {
 		t.Errorf("revoked: %d %s", code, page)
+	}
+}
+
+// A yes on the page can leave steps on the server, and a level brings no
+// actions. Neither the page nor Claude may take the access as ready before then.
+func TestAccessNotReadyYet(t *testing.T) {
+	guard := func(mode string, actions ...protocol.Action) func(*protocol.Request) *protocol.Info {
+		return func(*protocol.Request) *protocol.Info {
+			return &protocol.Info{GuardVersion: "test", Mode: mode, ReadPaths: []string{}, Logs: []string{}, Services: []string{}, Actions: actions}
+		}
+	}
+	info = guard("read-only")
+	defer func() { info = nil }()
+	r := newAccessRig(t)
+	s := connect(t, r.rig)
+	out, _ := use(t, s, "request_access", map[string]any{"server": "web-1", "access": "allowlist", "reason": "x"})
+	for _, want := range []string{"not enough by itself", "has no actions now", "Do not say it works"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Claude is not told %q: %s", want, out)
+		}
+	}
+	if !strings.Contains((*r.mails)[0].text, "not enough by itself") {
+		t.Error((*r.mails)[0].text)
+	}
+	path := pathFrom(t, out)
+	look := func(when string, want, not []string) {
+		t.Helper()
+		_, page := r.visit(t, tokenFor(t, pageAud, email), path, "", nil)
+		for _, w := range want {
+			if !strings.Contains(page, w) {
+				t.Errorf("%s: no %q", when, w)
+			}
+		}
+		for _, n := range not {
+			if strings.Contains(page, n) {
+				t.Errorf("%s: %q", when, n)
+			}
+		}
+	}
+	limit := "<pre>sudo cooperpear-guard limit allowlist</pre>"
+	look("before", []string{"not enough by itself", limit, "This server has none"}, []string{"This works now"})
+	if code, page := r.answer(t, path, "always"); code != 200 || !strings.Contains(page, "does not work yet") || strings.Contains(page, "tell it to carry on") {
+		t.Errorf("%d %s", code, page)
+	}
+	look("limit not raised", []string{"Not working yet", "still <b>Look only</b>", limit, "This server has none"}, []string{"This works now"})
+	info = guard("allowlist")
+	look("no actions", []string{"Your AI agent has no actions to run here", "allow -action NAME"}, []string{"This works now", limit})
+	info = guard("allowlist", protocol.Action{Name: "restart-web", Title: "x"}, protocol.Action{Name: "<b>bad", Title: "x"})
+	look("ready", []string{"This works now", "<code>restart-web</code>"}, []string{"Not working yet", limit, "bad", "no actions"})
+	r.set(t, "read-only", "")
+	look("lowered since", nil, []string{"This works now"})
+}
+
+// A level can work while the folders asked for with it still don't.
+func TestAccessWithFoldersLeft(t *testing.T) {
+	paths := []string{}
+	info = func(*protocol.Request) *protocol.Info {
+		return &protocol.Info{GuardVersion: "test", Mode: "shell", ReadPaths: paths, Logs: []string{}, Services: []string{}, Actions: []protocol.Action{}}
+	}
+	defer func() { info = nil }()
+	r := newAccessRig(t)
+	r.set(t, "read-only", "")
+	out, _ := use(t, connect(t, r.rig), "request_access", map[string]any{"server": "web-1", "access": "shell", "folders": []string{"/srv/new"}, "reason": "x"})
+	path, left := pathFrom(t, out), "<pre>sudo cooperpear-guard allow -folder /srv/new</pre>"
+	if _, page := r.answer(t, path, "always"); !strings.Contains(page, left) || strings.Contains(page, "This works now") || strings.Contains(page, "carry on") {
+		t.Error(page)
+	}
+	paths = []string{"/srv"}
+	if _, page := r.visit(t, tokenFor(t, pageAud, email), path, "", nil); strings.Contains(page, left) || !strings.Contains(page, "This works now") {
+		t.Error(page)
 	}
 }

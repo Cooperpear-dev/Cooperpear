@@ -33,7 +33,9 @@ type jobMeta struct {
 	Request string `json:"request"`
 	Action  string `json:"action,omitempty"`
 	Command string `json:"command,omitempty"`
-	Started string `json:"started"`
+	// Approved is what the gateway said when the job was asked for.
+	Approved bool   `json:"approved,omitempty"`
+	Started  string `json:"started"`
 }
 
 type jobResult struct {
@@ -128,7 +130,7 @@ func (g *Guard) startJob(r *protocol.Request) (*protocol.Job, *protocol.Error) {
 		return nil, internal
 	}
 	defer lock.Close()
-	meta := jobMeta{Actor: r.Actor, Client: g.Client, Request: r.ID, Action: r.Action, Command: r.Command, Started: stamp(time.Now())}
+	meta := jobMeta{Actor: r.Actor, Client: g.Client, Request: r.ID, Action: r.Action, Command: r.Command, Approved: r.Approved, Started: stamp(time.Now())}
 	if err := writeJSON(filepath.Join(dir, "meta.json"), meta); err != nil {
 		return nil, internal
 	}
@@ -176,7 +178,7 @@ func (g *Guard) JobRun(id string) error {
 	var t task
 	var perr *protocol.Error
 	if meta.Action != "" {
-		t, perr = g.allowAction(meta.Action, true)
+		t, perr = g.allowAction(&protocol.Request{Op: protocol.OpStartJob, Action: meta.Action, Approved: meta.Approved})
 	} else {
 		t, perr = g.allowCommand(meta.Command, time.Duration(g.Policy.Limits.JobSeconds)*time.Second)
 	}

@@ -78,7 +78,7 @@ func build(c *config.Config, self *targets.Self, logs io.Writer, news *updates.C
 			}
 		}
 		approvalPage = (&approvals.Page{Store: store, Audit: trail, Lock: g.Lock, Log: g.Log,
-			Servers: servers, Settings: choices, Access: g.Approvals.Access, Modes: g.Modes,
+			Servers: servers, Settings: choices, Access: g.Approvals.Access, Modes: g.Modes, Info: g.Info,
 			GuardNotice: g.GuardNotice, GatewayNotice: news.Self}).Handler(approvers, a.PublicHost)
 	}
 	if h := c.Heartbeat; h != nil {

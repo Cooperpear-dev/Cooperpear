@@ -3,10 +3,14 @@
 package approvals
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
 	"html/template"
 	"net/http"
 	"path"
+
+	"cooperpear/internal/lf"
 )
 
 // The look is shared with the hosted version's own pages.
@@ -15,22 +19,38 @@ import (
 var shellHTML string
 
 //go:embed page.css
-var pageCSS string
+var rawCSS string
+
+// A browser reads CRLF as LF, and the page policy needs the exact bytes.
+var pageCSS = lf.Text(rawCSS)
 
 //go:embed assets
 var assets embed.FS
 
+//go:embed copy.js
+var rawScript string
+
+var pageScript = lf.Text(rawScript)
+
+// Scripts is the part of a page policy that allows our one script by its hash.
+func Scripts() string {
+	sum := sha256.Sum256([]byte(pageScript))
+	return "script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}
+
 // CSS is every page's styles.
 func CSS() string { return pageCSS }
 
-// AddShell adds the templates "side" and "icon". They need Funcs.
+// AddShell adds the templates "side", "icon", "back" and "copy". They need Funcs.
 func AddShell(t *template.Template) *template.Template {
 	return template.Must(t.New("shell").Parse(shellHTML))
 }
 
 // Funcs are what the shell's templates call.
 var Funcs = template.FuncMap{
-	"css": func() template.CSS { return template.CSS(pageCSS) },
+	"css":    func() template.CSS { return template.CSS(pageCSS) },
+	"script": func() template.JS { return template.JS(pageScript) },
+	"back":   func(href, text string) Link { return Link{Href: href, Text: text} },
 	"link": func(s Shell, href, icon, text string) navLink {
 		return navLink{Link: Link{Href: href, Icon: icon, Text: text}, Here: s.Current == href}
 	},

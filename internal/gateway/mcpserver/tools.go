@@ -15,8 +15,10 @@ import (
 	"cooperpear/internal/clean"
 	"cooperpear/internal/gateway/access"
 	"cooperpear/internal/gateway/settings"
+	"cooperpear/internal/gateway/sshx"
 	"cooperpear/internal/gateway/targets"
 	"cooperpear/internal/protocol"
+	"cooperpear/internal/version"
 )
 
 const instructions = `CooperPear runs approved work on the user's own servers over SSH. Each server has its own policy, which decides what is allowed.
@@ -140,12 +142,12 @@ func (g *Gateway) server(who access.Identity) *mcp.Server {
 			func(in commandInput) (string, protocol.Request) {
 				return in.Server, protocol.Request{Op: protocol.OpRunCommand, Command: in.Command}
 			})
-		add(g, s, who, "start_job", "Start job", writes, "Start a named action or a command that takes longer than 45 seconds. Returns a job ID at once. This can change the server.",
+		add(g, s, who, "start_job", "Start job", writes, "Start a named action or a command that takes longer than 45 seconds. Use run_action or run_command for anything shorter. Returns a job ID at once. This can change the server.",
 			func(in startInput) (string, protocol.Request) {
 				return in.Server, protocol.Request{Op: protocol.OpStartJob, Action: in.Action, Command: in.Command}
 			})
 	} else {
-		add(g, s, who, "start_job", "Start job", writes, "Start one named action that may take longer than 45 seconds. Returns a job ID at once. This changes the server.",
+		add(g, s, who, "start_job", "Start job", writes, "Start one named action that may take longer than 45 seconds. Use run_action for anything shorter. Returns a job ID at once. This changes the server.",
 			func(in startActionInput) (string, protocol.Request) {
 				return in.Server, protocol.Request{Op: protocol.OpStartJob, Action: in.Action}
 			})
@@ -154,14 +156,14 @@ func (g *Gateway) server(who access.Identity) *mcp.Server {
 		func(in jobInput) (string, protocol.Request) {
 			return in.Server, protocol.Request{Op: protocol.OpJobStatus, Job: in.Job}
 		})
-	add(g, s, who, "job_output", "Job output", reads, "Read a job's output, while it runs or afterwards.",
+	add(g, s, who, "job_output", "Job output", reads, "Read a job's output, while it runs or afterwards. Use it to follow a job, or to see why it failed.",
 		func(in jobOutputInput) (string, protocol.Request) {
 			return in.Server, protocol.Request{Op: protocol.OpJobOutput, Job: in.Job, Offset: in.Offset, Limit: in.Limit}
 		})
 	if g.canAsk() {
 		tool := &mcp.Tool{Name: "request_access", Title: "Request access",
 			Annotations: &mcp.ToolAnnotations{Title: "Request access", DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true)},
-			Description: "Ask the server's owner for more access. They get an email and decide on a page of their own. This changes nothing by itself."}
+			Description: "Ask the server's owner for more access. Use it only when a server refuses something that the user's task needs. They get an email and decide on a page of their own. This changes nothing by itself. A level adds no actions: only the owner can add those, on the server."}
 		if g.Ceiling == "" || g.Ceiling == settings.Shell {
 			mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in accessInput) (*mcp.CallToolResult, any, error) {
 				return g.requestAccess(ctx, who, in), nil, nil
@@ -178,13 +180,16 @@ func (g *Gateway) server(who access.Identity) *mcp.Server {
 // add registers a tool that sends one request to one server.
 func add[In any](g *Gateway, s *mcp.Server, who access.Identity, name, title string, hints func(string) *mcp.ToolAnnotations, description string, build func(In) (string, protocol.Request)) {
 	mcp.AddTool(s, &mcp.Tool{Name: name, Title: title, Annotations: hints(title), Description: description},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 			server, request := build(in)
-			approval := ""
-			if a, ok := any(in).(interface{ approvalID() string }); ok {
-				approval = a.approvalID()
+			c := call{email: who.Email, tool: name, server: server, request: &request}
+			if a, ok := any(in).(interface{ approvalID() string }); ok && g.Approvals != nil {
+				c.approval, c.cards = a.approvalID(), cardsOf(req)
+				if again := g.answer(ctx, &c, req.Params); again != nil {
+					return again, nil, nil
+				}
 			}
-			reply := g.one(ctx, who, name, server, request, approval)
+			reply := g.one(ctx, c)
 			if name == "run_action" || name == "run_command" || name == "start_job" {
 				g.addNotices(reply, server)
 			}
@@ -192,11 +197,11 @@ func add[In any](g *Gateway, s *mcp.Server, who access.Identity, name, title str
 		})
 }
 
-func (g *Gateway) one(ctx context.Context, who access.Identity, tool, server string, request protocol.Request, approval string) *mcp.CallToolResult {
+func (g *Gateway) one(ctx context.Context, c call) *mcp.CallToolResult {
 	var reply *protocol.Reply
-	warning, err := g.run(ctx, call{email: who.Email, tool: tool, server: server, request: &request, approval: approval},
+	warning, err := g.run(ctx, c,
 		func(ctx context.Context, s *targets.Server) (o outcome, err error) {
-			reply, err = g.send(ctx, s, request)
+			reply, err = g.send(ctx, s, *c.request)
 			if err != nil {
 				return o, err
 			}
@@ -208,10 +213,13 @@ func (g *Gateway) one(ctx context.Context, who access.Identity, tool, server str
 			}
 			return o, nil
 		})
+	if a := (*asking)(nil); errors.As(err, &a) {
+		return a.card
+	}
 	if err != nil {
 		return failed(err, warning)
 	}
-	return result(serverReply{Server: server, Warning: reply.Warning, Text: reply.Text, Run: reply.Run, Job: reply.Job}, warning)
+	return result(serverReply{Server: c.server, Warning: reply.Warning, Text: reply.Text, Run: reply.Run, Job: reply.Job}, warning)
 }
 
 func checkRequest(r protocol.Request) error {
@@ -249,6 +257,9 @@ func (g *Gateway) send(ctx context.Context, s *targets.Server, requests ...proto
 		}
 		if reply.Info != nil {
 			g.guards.learn(s, reply.Info.GuardVersion)
+			if reply.Info, err = newerInfo(ctx, conn, r, reply.Info); err != nil {
+				return nil, err
+			}
 		}
 		if len(requests) == 1 {
 			return reply, nil
@@ -264,6 +275,30 @@ func (g *Gateway) send(ctx context.Context, s *targets.Server, requests ...proto
 		}
 	}
 	return merged, nil
+}
+
+// newerInfo asks for the policy again in protocol version 2, when the guard
+// knows it. Only that version says which actions always ask.
+func newerInfo(ctx context.Context, conn *sshx.Conn, r protocol.Request, old *protocol.Info) (*protocol.Info, error) {
+	first, _ := version.Parse("v0.1.0")
+	guard, ok := version.Parse(old.GuardVersion)
+	// Test builds share one number, so some of those know it and some don't.
+	test := old.GuardVersion == version.Dev()
+	if !ok || (guard.Before(first) && !test) {
+		return old, nil
+	}
+	r.V, r.ID = protocol.VersionApprovals, newID()
+	reply, err := conn.Call(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if reply.Error != nil {
+		if test && reply.V == protocol.Version && reply.Error.Code == protocol.CodeBadRequest {
+			return old, nil
+		}
+		return nil, reply.Error
+	}
+	return reply.Info, nil
 }
 
 func (g *Gateway) status(ctx context.Context, who access.Identity, server string) *mcp.CallToolResult {
@@ -359,7 +394,7 @@ func (g *Gateway) askMode(ctx context.Context, who access.Identity, s *targets.S
 	if choice.Level == settings.Off {
 		return listed{Name: s.Name, Mode: string(settings.Off)}
 	}
-	mode, err := g.guardMode(ctx, who.Email, s)
+	info, err := g.guardInfo(ctx, who.Email, s)
 	if !g.Servers.StillAllowed(s) {
 		return listed{}
 	}
@@ -367,19 +402,33 @@ func (g *Gateway) askMode(ctx context.Context, who access.Identity, s *targets.S
 		g.Log.Warn("could not ask a server its mode", "server", s.Name, "reason", reasonOf(err))
 		return listed{Name: s.Name, Mode: "unavailable", Problem: reasonOf(err)}
 	}
-	return listed{Name: s.Name, Mode: string(settings.Lower(choice.Level, mode))}
+	return listed{Name: s.Name, Mode: string(settings.Lower(choice.Level, settings.Level(info.Mode)))}
 }
 
-// guardMode asks a server for the mode in its own policy.
-func (g *Gateway) guardMode(ctx context.Context, email string, s *targets.Server) (settings.Level, error) {
+// guardInfo asks a server what its own policy allows.
+func (g *Gateway) guardInfo(ctx context.Context, email string, s *targets.Server) (*protocol.Info, error) {
 	ctx, stop := g.watch(ctx, s, nil)
 	defer stop()
 	reply, err := g.send(ctx, s, protocol.Request{V: protocol.Version, ID: newID(), Actor: email, Op: protocol.OpInfo})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	// parseReply only lets known modes through, so this is a fixed word.
-	return settings.Level(reply.Info.Mode), nil
+	return reply.Info, nil
+}
+
+// Info asks one server what its own policy allows now, for the page about a
+// request for access. It returns nil if the server doesn't answer.
+func (g *Gateway) Info(ctx context.Context, email string, s *targets.Server) *protocol.Info {
+	if g.closed() != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, modesTimeout)
+	defer cancel()
+	info, err := g.guardInfo(ctx, email, s)
+	if err != nil {
+		g.Log.Warn("could not ask a server what it allows", "server", s.Name, "reason", reasonOf(err))
+	}
+	return info
 }
 
 // Modes asks each server for the mode in its own policy, for the settings page.
@@ -392,12 +441,13 @@ func (g *Gateway) Modes(ctx context.Context, email string, servers []*targets.Se
 	defer cancel()
 	out := make([]settings.Level, len(servers))
 	eachServer(servers, func(i int, s *targets.Server) {
-		mode, err := g.guardMode(ctx, email, s)
+		info, err := g.guardInfo(ctx, email, s)
 		if err != nil {
 			g.Log.Warn("could not ask a server its mode", "server", s.Name, "reason", reasonOf(err))
 			return
 		}
-		out[i] = mode
+		// parseReply only lets known modes through, so this is a fixed word.
+		out[i] = settings.Level(info.Mode)
 	})
 	modes := map[string]settings.Level{}
 	for i, s := range servers {

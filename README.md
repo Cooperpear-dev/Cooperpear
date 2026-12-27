@@ -5,7 +5,7 @@
   <img src="brand/logo/logo.svg" alt="CooperPear logo: Cooper, a pear with a face" height="96">
 </picture>
 
-CooperPear lets AI agents such as Claude Code cloud work on your servers over SSH without giving them the SSH key. You host it yourself.
+CooperPear lets AI agents such as Claude Code cloud work on your servers over SSH without giving them the SSH key. This is the version you host yourself.
 
 > **Status: in development.** There is no release yet. We run it on our own servers, behind a real Cloudflare Tunnel, since 26 December 2026.
 > No independent audit has been done. The testing so far was done by the same AI that wrote the code.
@@ -32,7 +32,11 @@ Read this before you install it. The full list is in the [threat model](docs/THR
 - **In `shell` mode, the Linux user's permissions are the only limit.** Leave it off unless you accept that.
 - **Text in your logs can try to steer Claude.** CooperPear labels server output as untrusted. That is a hint to the model, not a control.
 - **Hiding secrets in output is best effort.** It will miss some. Keep files with secrets out of the policy.
-- **Anthropic and Cloudflare can see your traffic.** We run no servers.
+- **Anthropic and Cloudflare can see your traffic.** We can't, because you run the gateway.
+
+## Hosted version
+
+We also run a hosted version, at [cooperpear.com](https://cooperpear.com), for people who don't want to run a gateway. It is a different deal: our service can then reach your server, up to the limit you set there. It uses the guard and much of the gateway code in this repository. Its web app and its key service are not in here.
 
 ## Modes
 
@@ -48,7 +52,7 @@ You can also turn on the **settings page**, on its own hostname with its own sig
 
 Claude can also **ask for the access it needs**. You get an email, open the page it links to, and press Approve, Approve for 1 hour or Refuse. A yes works up to the server's limit. Going past that, or adding a folder or log, takes one command on the server, which the page gives you.
 
-The same page handles **approvals**. Claude gives you a link before it runs an action, a command or a job. You read the exact request, and approve it once or refuse it. If you would rather let Claude get on with it, untick **Ask me before each change** for that server.
+The same page handles **approvals**. Claude gives you a link before it runs an action, a command or a job. You read the exact request, and approve it once or refuse it. If you would rather let Claude get on with it, let one action run without asking, or untick **Ask me before each change** for the whole server. An action marked `-always-ask` on the server, such as a deploy, always needs a yes.
 
 ## Install
 
@@ -157,6 +161,7 @@ This makes `cooperpear-gateway` and `cooperpear-guard`. Copy each to its server 
 ## Help and reports
 
 - Found a way past a limit? Follow [SECURITY.md](SECURITY.md). Please don't open a public issue.
+- Questions, ideas and what you think of the design go in [Discussions](https://github.com/Cooperpear-dev/cooperpear/discussions).
 - We can't accept outside code yet. [CONTRIBUTING.md](CONTRIBUTING.md) says why, and what helps instead.
 
 ## Licence

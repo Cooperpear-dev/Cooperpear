@@ -3,7 +3,11 @@
 // Package deploy holds the system files the guard's installer writes.
 package deploy
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"cooperpear/internal/lf"
+)
 
 // The files, as they go on the server.
 var (
@@ -20,3 +24,5 @@ var (
 	//go:embed cooperpear-update.timer
 	UpdateTimer string
 )
+
+func init() { lf.Fix(&AuditSocket, &AuditService, &SSHD, &UserSlice, &UpdateService, &UpdateTimer) }

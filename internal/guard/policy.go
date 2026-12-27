@@ -66,6 +66,9 @@ type Action struct {
 	Argv           []string `json:"argv"`
 	Sudo           bool     `json:"sudo"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	// AlwaysAsk refuses to run it unless the gateway says the owner approved
+	// this one run. Guards before v0.1.0 refuse a policy that has it.
+	AlwaysAsk bool `json:"always_ask,omitempty"`
 }
 
 // Limits caps what one request, and all requests together, can use.

@@ -88,6 +88,7 @@ func (g *Gateway) requestAccess(ctx context.Context, who access.Identity, in acc
 	var item approvals.Access
 	var fresh bool
 	var mailErr error
+	var actions []string
 	info := protocol.Request{Op: protocol.OpInfo}
 	warning, err := g.run(ctx, call{email: who.Email, tool: "request_access", server: in.Server, request: &info},
 		func(ctx context.Context, s *targets.Server) (o outcome, err error) {
@@ -106,14 +107,13 @@ func (g *Gateway) requestAccess(ctx context.Context, who access.Identity, in acc
 				return o, errSettings
 			}
 			limit := settings.Level(reply.Info.Mode)
+			actions = approvals.ActionNames(reply.Info)
 			want := approvals.Access{Email: who.Email, Server: s.Name, HostKey: s.HostKey, Limit: limit,
 				Now: settings.Lower(choice.Level, limit), Logs: tidy(in.Logs), Reason: strings.Join(strings.Fields(in.Reason), " ")}
 			if l := settings.Level(in.Access); l != "" && !want.Now.Covers(l) {
 				want.Level = l
 			}
-			want.Folders = slices.DeleteFunc(tidy(in.Folders), func(f string) bool {
-				return slices.ContainsFunc(reply.Info.ReadPaths, func(p string) bool { return f == p || strings.HasPrefix(f, p+"/") })
-			})
+			want.Folders = approvals.NewFolders(tidy(in.Folders), reply.Info.ReadPaths)
 			if want.Level == "" && len(want.Folders)+len(want.Logs) == 0 {
 				return o, &refusal{"already_allowed", "this server already allows that. Use server_status to see what you can do"}
 			}
@@ -145,16 +145,24 @@ func (g *Gateway) requestAccess(ctx context.Context, who access.Identity, in acc
 	case g.Approvals.Email != nil && mailErr == nil:
 		said = "The owner has been sent an email."
 	}
-	next := "Once they approve, try again."
+	var next []string
 	if len(item.Commands()) > 0 {
-		next = "Some of this is past the limit set on the server, so the page also shows a command for them to run there. Once they have done that, try again."
+		next = append(next, "A yes is not enough by itself. Some of this is past the limit set on the server, so the page also gives them a command to run there. Until they run it, nothing changes.")
 	}
+	if item.Level == settings.Allowlist {
+		has := "This server has no actions now, so there would still be nothing to run. Tell the user which action you need. Only they can add it, on the server."
+		if len(actions) > 0 {
+			has = "This server has these now: " + strings.Join(actions, ", ") + ". Only the owner can add others, on the server."
+		}
+		next = append(next, "This level adds no actions. "+has)
+	}
+	next = append(next, "When the user says it is done, use server_status to check that the access is really there. Do not say it works before that.")
 	r := &mcp.CallToolResult{}
 	if warning != "" {
 		r.Content = append(r.Content, text("Warning: "+warning))
 	}
 	r.Content = append(r.Content, text(fmt.Sprintf("Asked. Nothing has changed yet. %s Give the user this link, where they can say yes or no: %s\n%s The request expires in a day. Do not ask again in the meantime.",
-		said, g.accessLink(item.ID), next)))
+		said, g.accessLink(item.ID), strings.Join(next, " "))))
 	return r
 }
 

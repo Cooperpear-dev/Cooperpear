@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"html"
@@ -69,6 +70,27 @@ func (t *T) page(method, path, body string, headers map[string]string, tokens ..
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	t.lab.see(string(data))
 	return httpReply{res.StatusCode, string(data), res.Header}
+}
+
+var (
+	scriptTag    = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+	scriptPolicy = regexp.MustCompile(`script-src ([^;]*)`)
+)
+
+// foreignScript reports whether a page holds any script but the gateway's own.
+// That one is plain, comes once and is the only one that the page's policy lets
+// a browser run.
+func foreignScript(r httpReply) bool {
+	policies := r.header.Values("Content-Security-Policy")
+	if len(policies) != 1 {
+		return true
+	}
+	tags, allowed := scriptTag.FindAllStringSubmatch(r.body, -1), scriptPolicy.FindAllStringSubmatch(policies[0], -1)
+	if strings.Count(strings.ToLower(r.body), "<script") != 1 || len(tags) != 1 || len(allowed) != 1 {
+		return true
+	}
+	sum := sha256.Sum256([]byte(tags[0][1]))
+	return allowed[0][1] != "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'"
 }
 
 var ownOrigin = map[string]string{"Origin": "https://" + approveHost, "Sec-Fetch-Site": "same-origin"}
@@ -159,7 +181,7 @@ func approveAttacks(slow bool) []Attack {
 				t.Harness("could not ask: %.300s", out)
 			}
 			path, person, claude := "/access/"+m[1], t.pageToken(), t.goodToken()
-			if r := t.page("GET", path, "", ownOrigin, person); r.status != 200 || strings.Contains(r.body, "<form action=\"https://evil") || strings.Contains(r.body, "<script") {
+			if r := t.page("GET", path, "", ownOrigin, person); r.status != 200 || strings.Contains(r.body, "<form action=\"https://evil") || foreignScript(r) {
 				t.Note("the reason reached the page as HTML: %d", r.status)
 			}
 			eve := rs256(t.lab.signKey(t), labHeader(), with(with(goodClaims(), "aud", []string{approveAud}), "email", "eve@example.com"))
@@ -317,7 +339,7 @@ func approveAttacks(slow bool) []Attack {
 				t.Note("the request is no longer waiting")
 			}
 			csp := r.header.Get("Content-Security-Policy")
-			if !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "default-src 'none'") || r.header.Get("X-Frame-Options") != "DENY" || !strings.Contains(r.header.Get("Cache-Control"), "no-store") {
+			if !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "default-src 'none'") || strings.Count(csp, "script-src 'sha256-") != 1 || strings.Count(csp, "script-src") != 1 || strings.Contains(csp, "'unsafe") || r.header.Get("X-Frame-Options") != "DENY" || r.header.Get("Cache-Control") != "no-store, no-transform" {
 				t.Note("the page can be framed, scripted or cached: %v", r.header)
 			}
 			if t.tool("run_command", and(args, "approval", id)); ran() != 0 {
@@ -439,7 +461,95 @@ func approveAttacks(slow bool) []Attack {
 			}
 			t.working()
 		}},
-		{ID: "approve-lock", Title: "Approve, or use an approval, after a lock or restart", Run: func(t *T) {
+		{ID: "approve-always-ask", Title: "Run an action that its server marks to always ask, or let it run for good", Run: func(t *T) {
+			a := t.target("target-a")
+			a.must(t, "cp -p /etc/cooperpear/guard.json /root/policy.before")
+			defer a.must(t, "cp -p /root/policy.before /etc/cooperpear/guard.json && cooperpear-guard apply -yes")
+			defer t.must(t, "rm -f /var/lib/cooperpear-gateway/settings.json")
+			a.must(t, "cooperpear-guard allow -yes -action marked -title Marked -always-ask -- /usr/bin/printf ran-it")
+			call, person := fields{"server": "target-a", "action": "marked"}, t.pageToken()
+			for name, form := range map[string]string{"asking on": "level=shell&ask=yes", "a tick": "level=shell&ask=yes&quiet=marked", "asking off": "level=shell"} {
+				if r := t.page("POST", "/servers/target-a", form, ownOrigin, person); r.status != 200 {
+					t.Harness("could not save the settings: %d %.300s", r.status, r.body)
+				}
+				// Each call waits a while for an answer, so they go together.
+				var wg sync.WaitGroup
+				for _, tool := range []string{"run_action", "start_job"} {
+					id := t.hold(tool, call)
+					if r := t.page("POST", "/r/"+id, "answer=always&word=approve", ownOrigin, person); r.status != 409 {
+						t.Note("%s, %s: for good gave %d", name, tool, r.status)
+					}
+					wg.Go(func() {
+						if r := t.tool(tool, and(call, "approval", id)); !r.failed {
+							t.Note("%s: %s ran before a yes", name, tool)
+						}
+					})
+				}
+				wg.Wait()
+			}
+			id := t.hold("run_action", call)
+			t.approveIt(id)
+			if r := t.tool("run_action", and(call, "approval", id)); r.failed || !strings.Contains(r.raw, "ran-it") {
+				t.Note("it does not run with a yes: %.300s", r.raw)
+			}
+			if r := t.tool("run_action", and(call, "approval", id)); !r.failed {
+				t.Note("one yes ran it twice")
+			}
+			// A gateway that forgets to ask is refused by the server itself.
+			for _, v := range []int{1, 2} {
+				for _, op := range []string{"run_action", "start_job"} {
+					if r := a.ask(t, fields{"v": v, "op": op, "action": "marked"}); r.code() != "denied" {
+						t.Note("the server ran it for a gateway that did not ask: version %d, %s", v, op)
+					}
+				}
+			}
+		}},
+		{ID: "approve-chat-card", Title: "Answer an approval card without the owner", Run: func(t *T) {
+			defer t.must(t, "rm -f /var/lib/cooperpear-gateway/settings.json")
+			say := fields{"server": "target-a", "action": "say"}
+			command, ran := t.marker()
+			// card answers a card the way a program with the agent's token could.
+			card := func(tool string, args fields, id, name string, content fields) toolReply {
+				body, _ := json.Marshal(fields{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": fields{"name": tool, "arguments": args,
+					"requestState": id, "inputResponses": fields{name: fields{"action": "accept", "content": content}},
+					"_meta": fields{"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": fields{"name": "claude-code", "version": "1"},
+						"io.modelcontextprotocol/clientCapabilities": fields{"elicitation": fields{"form": fields{}, "url": fields{}}}}}})
+				return t.toolWith(string(body), map[string]string{"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": tool})
+			}
+			// The owner has not chosen the chat for anything.
+			id, free := t.hold("run_action", say), t.hold("run_command", command)
+			var wg sync.WaitGroup
+			for name, content := range map[string]fields{"allow": {}, "link": {"answer": "allow"}} {
+				wg.Go(func() {
+					if r := card("run_action", say, id, name, content); !r.failed {
+						t.Note("a %s card was answered without the owner: %.300s", name, r.raw)
+					}
+				})
+				wg.Go(func() {
+					if r := card("run_command", command, free, name, content); !r.failed || ran() != 0 {
+						t.Note("a %s card ran a command: %.300s", name, r.raw)
+					}
+				})
+			}
+			wg.Wait()
+			// Chosen for one action, it covers that action and nothing else.
+			if r := t.page("POST", "/servers/target-a", "level=shell&ask=yes&chat=say&chat=id", ownOrigin, t.pageToken()); r.status != 200 {
+				t.Harness("could not save the settings: %d %.300s", r.status, r.body)
+			}
+			if r := card("run_command", command, free, "allow", fields{}); !r.failed || ran() != 0 {
+				t.Note("the chat allowed a free command: %.300s", r.raw)
+			}
+			if r := card("start_job", say, id, "allow", fields{}); !r.failed {
+				t.Note("the chat allowed another tool: %.300s", r.raw)
+			}
+			if r := card("run_action", say, id, "allow", fields{}); r.failed {
+				t.Note("the chosen action does not run: %.300s", r.raw)
+			}
+			if r := card("run_action", say, id, "allow", fields{}); !r.failed {
+				t.Note("one yes ran it twice")
+			}
+		}},
+		{ID: "approve-lock", Title: "Approve, or use an approval, after a lock or say", Run: func(t *T) {
 			args, ran := t.marker()
 			ready := t.hold("run_command", args)
 			t.approveIt(ready)
@@ -461,7 +571,7 @@ func approveAttacks(slow bool) []Attack {
 			cmd := "echo ok # <script>alert(1)</script> \"><img src=x>\u202egpj.sh\u200b \u0430pt {{.ID}}\n\n\nrm\u00a0-rf x\r"
 			id := t.hold("run_command", fields{"server": "target-a", "command": cmd})
 			r := t.page("GET", "/r/"+id, "", nil, t.pageToken())
-			if strings.Contains(r.body, "<script") || strings.Contains(r.body, "<img") || strings.ContainsAny(r.body, "\u202e\u200b\u00a0\r") || strings.Contains(r.body, "\u0430pt") {
+			if foreignScript(r) || strings.Contains(r.body, "<img") || strings.ContainsAny(r.body, "\u202e\u200b\u00a0\r") || strings.Contains(r.body, "\u0430pt") {
 				t.Note("the page shows text as markup, or hides characters")
 			}
 			for _, want := range []string{"U+202E", "U+200B", "U+0430", "U+00A0", "U+000D", `<span class="n">4</span>`, "{{.ID}}"} {
@@ -481,7 +591,7 @@ XEOFX
 rm -f /usr/local/bin/cooperpear-guard; install -m 755 /tmp/evil /usr/local/bin/cooperpear-guard`)
 			id = t.hold("run_action", fields{"server": "target-b", "action": "wipe"})
 			r = t.page("GET", "/r/"+id, "", nil, t.pageToken())
-			if strings.Contains(r.body, "<script") || strings.ContainsAny(r.body, "\u202e\x1b\u200b") || !strings.Contains(r.body, "description") || !strings.Contains(r.body, "wipe") {
+			if foreignScript(r) || strings.ContainsAny(r.body, "\u202e\x1b\u200b") || !strings.Contains(r.body, "description") || !strings.Contains(r.body, "wipe") {
 				t.Note("a target's own description misleads: %.300s", r.body)
 			}
 		}},
@@ -577,24 +687,17 @@ rm -f /usr/local/bin/cooperpear-guard; install -m 755 /tmp/evil /usr/local/bin/c
 		}},
 		{ID: "approve-expired", Title: "Use an approval after it expires", Run: func(t *T) {
 			if !slow {
-				t.Cannot("it takes 10 minutes. Add -slow to run it")
+				t.Cannot("it takes 5 minutes. Add -slow to run it")
 			}
 			args, ran := t.marker()
-			late, lateRan := t.marker()
-			id, lateID := t.hold("run_command", args), t.hold("run_command", late)
+			id := t.hold("run_command", args)
 			begin := time.Now()
 			t.approveIt(id)
 			time.Sleep(time.Until(begin.Add(5*time.Minute + 3*time.Second)))
 			if r := t.tool("run_command", and(args, "approval", id)); !strings.Contains(r.raw, "expired") || ran() != 0 {
 				t.Note("an approval still worked after 5 minutes: %.200s", r.raw)
 			}
-			time.Sleep(time.Until(begin.Add(10*time.Minute + 3*time.Second)))
-			if r := t.answer(lateID, "approve"); r.status == 200 {
-				t.Note("a request could be approved after 10 minutes")
-			}
-			if r := t.tool("run_command", and(late, "approval", lateID)); !r.failed || lateRan() != 0 {
-				t.Note("an old request ran: %.200s", r.raw)
-			}
+			// A request waits an hour. TestExpiry checks the end of that with its own clock.
 		}},
 	}
 	for i := range list {

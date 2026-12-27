@@ -55,8 +55,12 @@ const (
 type Options struct {
 	// From is the gateway's address, or several with commas between them.
 	From string
-	// Key is the gateway's public key, as one line.
-	Key string
+	// Key is the gateway's public key, as one line. With an Account it is the key
+	// of the hosted version's authority, and Key2 is a second one while one
+	// replaces the other.
+	Key, Key2 string
+	// Account is the customer that the authority's certificates must be for.
+	Account string
 	// Limit is the most the gateway may do here. It is the policy's mode.
 	Limit string
 	// Folders and Logs are what Allow adds.
@@ -73,9 +77,33 @@ type Options struct {
 	On bool
 }
 
-// keyLine builds the one entry in authorized_keys. Every part is checked, so
-// nothing in the options can add another entry or drop a restriction.
-func keyLine(from, key string) (string, error) {
+var accountRE = regexp.MustCompile(`^[A-Z2-7]{26}$`)
+
+// keyLines builds the entries in authorized_keys: one for a gateway, and one or
+// two for the hosted version.
+func (o *Options) keyLines() (string, error) {
+	line, err := keyLine(o.From, o.Key, o.Account)
+	if err != nil || o.Key2 == "" {
+		return line, err
+	}
+	if o.Account == "" {
+		return "", errors.New("-key2 needs -account")
+	}
+	second, err := keyLine(o.From, o.Key2, o.Account)
+	return line + second, err
+}
+
+// keyLine builds one entry. Every part is checked, so nothing in the options can
+// add another entry or drop a restriction. An authority is only ever trusted for
+// one account: without the account, any customer's certificate would do.
+func keyLine(from, key, account string) (string, error) {
+	authority := ""
+	if account != "" {
+		if !accountRE.MatchString(account) {
+			return "", errors.New("-account is not valid")
+		}
+		authority = `,cert-authority,principals="` + account + `"`
+	}
 	var addrs []string
 	for a := range strings.SplitSeq(from, ",") {
 		ip, err := netip.ParseAddr(strings.TrimSpace(a))
@@ -93,8 +121,8 @@ func keyLine(from, key string) (string, error) {
 	if err != nil || len(raw) != len(head)+32 || !strings.HasPrefix(string(raw), head) {
 		return "", errors.New("-key is not a valid ssh-ed25519 public key")
 	}
-	return fmt.Sprintf("restrict,from=\"%s\",command=\"%s\" ssh-ed25519 %s\n",
-		strings.Join(addrs, ","), guard.DefaultPaths().Self, f[1]), nil
+	return fmt.Sprintf("restrict,from=\"%s\",command=\"%s\"%s ssh-ed25519 %s\n",
+		strings.Join(addrs, ","), guard.DefaultPaths().Self, authority, f[1]), nil
 }
 
 func exists(path string) bool {
@@ -144,8 +172,8 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 	}
 	var line string
 	switch old, err := os.ReadFile(keysFile); {
-	case o.From != "" || o.Key != "" || err != nil:
-		if line, err = keyLine(o.From, o.Key); err != nil {
+	case o.From != "" || o.Key != "" || o.Key2 != "" || o.Account != "" || err != nil:
+		if line, err = o.keyLines(); err != nil {
 			return err
 		}
 	default:
@@ -230,13 +258,13 @@ func Install(o Options, in io.Reader, out io.Writer) error {
 	if p, err := hostKey(); err == nil && o.Key != "" {
 		fmt.Fprintf(out, "On the gateway, add this server with its host key:\n\n  sudo cooperpear-gateway server add -fingerprint %s NAME ADDRESS\n", p)
 	}
-	fmt.Fprintf(out, "\nThe files, logs and actions Claude can use are listed in %s.\nAfter you edit it, run: sudo cooperpear-guard apply\nTo change the limit later, run: sudo cooperpear-guard limit LEVEL\nLEVEL is read-only, allowlist or shell.\n", p.Policy)
+	fmt.Fprintf(out, "\nThe files, logs and actions your AI agent can use are listed in %s.\nAfter you edit it, run: sudo cooperpear-guard apply\nTo change the limit later, run: sudo cooperpear-guard limit LEVEL\nLEVEL is read-only, allowlist or shell.\n", p.Policy)
 	return nil
 }
 
 // askLimit asks how far the gateway may go. No answer means read-only.
 func askLimit(in *bufio.Reader, out io.Writer) (string, error) {
-	fmt.Fprint(out, `What is the most Claude may ever do on this server?
+	fmt.Fprint(out, `What is the most an AI agent may ever do on this server?
 
   1. Look only: check its health, and read the logs and files you list
   2. Set actions: also run the actions you list
@@ -316,7 +344,7 @@ func Allow(o Options, in io.Reader, out io.Writer) error {
 			return nil, err
 		}
 		if err := guard.CheckProgram(guard.DefaultPaths(), o.Action.Argv[0]); err != nil {
-			return nil, fmt.Errorf("only root may be able to change a program that Claude can run: %w. Copy it to /usr/local/bin with sudo, then use that path", err)
+			return nil, fmt.Errorf("only root may be able to change a program that your AI agent can run: %w. Copy it to /usr/local/bin with sudo, then use that path", err)
 		}
 		if o.Action.Sudo {
 			for _, arg := range o.Action.Argv[1:] {
@@ -339,7 +367,7 @@ func Allow(o Options, in io.Reader, out io.Writer) error {
 		fmt.Fprintln(out, "Warning:", w)
 	}
 	if err == nil && o.Action != nil {
-		fmt.Fprintf(out, "Claude can now ask to run %s. This server allows %d in all.\n", o.Action.Name, len(pol.Actions))
+		fmt.Fprintf(out, "Your AI agent can now ask to run %s. This server allows %d in all.\n", o.Action.Name, len(pol.Actions))
 	}
 	return err
 }
@@ -352,7 +380,7 @@ func addAction(policy []byte, a guard.Action) ([]byte, error) {
 		return nil, err
 	}
 	if pol.Mode == guard.ModeReadOnly {
-		return nil, errors.New("this server's limit is read-only, so Claude can't run actions here. To change that, run: sudo cooperpear-guard limit allowlist")
+		return nil, errors.New("this server's limit is read-only, so your AI agent can't run actions here. To change that, run: sudo cooperpear-guard limit allowlist")
 	}
 	for _, arg := range a.Argv {
 		// The person must be able to see all of what they say yes to.
@@ -360,7 +388,7 @@ func addAction(policy []byte, a guard.Action) ([]byte, error) {
 			return nil, fmt.Errorf("%q has characters that can't be shown safely", arg)
 		}
 	}
-	for _, old := range pol.Actions {
+	for i, old := range pol.Actions {
 		if old.Name != a.Name {
 			continue
 		}
@@ -369,6 +397,11 @@ func addAction(policy []byte, a guard.Action) ([]byte, error) {
 		}
 		if reflect.DeepEqual(old, a) {
 			return policy, nil
+		}
+		// Asking every time only takes something away, so it can be added.
+		if old.AlwaysAsk = true; a.AlwaysAsk && reflect.DeepEqual(old, a) {
+			pol.Actions[i] = a
+			return encode(pol)
 		}
 		return nil, fmt.Errorf("this server already has another action called %s. Use a new name, or change it in %s", a.Name, guard.DefaultPaths().Policy)
 	}
@@ -474,17 +507,20 @@ func edit(o Options, in io.Reader, out io.Writer, change func([]byte) ([]byte, e
 		return nil, err
 	}
 	if o.Limit != "" && pol.Mode == guard.ModeShell {
-		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to run any command as %s. Only that user's permissions limit it.\n\n", p.RunUser)
+		fmt.Fprintf(out, "Your AI agent, or a hacked gateway, will be able to run any command as %s. Only that user's permissions limit it.\n\n", p.RunUser)
 	}
 	if o.Action != nil {
 		as := p.LoginUser + ", a user without admin rights"
 		if o.Action.Sudo {
 			as = "root"
 		}
-		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to run this as %s, at any time:\n\n  %s\n\n", as, shown(o.Action.Argv))
+		fmt.Fprintf(out, "Your AI agent, or a hacked gateway, will be able to run this as %s, at any time:\n\n  %s\n\n", as, shown(o.Action.Argv))
+		if o.Action.AlwaysAsk {
+			fmt.Fprint(out, "This server will refuse it unless the gateway says you approved that one run. A hacked gateway could lie about that.\n\n")
+		}
 	}
 	if len(o.Folders) > 0 {
-		fmt.Fprintf(out, "Claude, or a hacked gateway, will be able to read files in: %s\n\n", strings.Join(o.Folders, ", "))
+		fmt.Fprintf(out, "Your AI agent, or a hacked gateway, will be able to read files in: %s\n\n", strings.Join(o.Folders, ", "))
 	}
 	// The lines above say all that a new action changes.
 	plan := install.Plan{Short: o.Action != nil}

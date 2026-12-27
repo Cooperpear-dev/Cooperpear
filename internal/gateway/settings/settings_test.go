@@ -5,6 +5,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"cooperpear/internal/protocol"
@@ -13,28 +14,28 @@ import (
 func TestChoices(t *testing.T) {
 	f := &File{Path: filepath.Join(t.TempDir(), "settings.json")}
 	known := []string{"web-1", "web-2"}
-	if c, err := f.For("web-1", "k"); err != nil || c != Default("web-1", "k") || !c.Ask {
+	if c, err := f.For("web-1", "k"); err != nil || !reflect.DeepEqual(c, Default("web-1", "k")) || !c.Ask {
 		t.Fatalf("%+v %v", c, err)
 	}
-	want := Choice{Server: "web-1", HostKey: "k", Level: Allowlist}
+	want := Choice{Server: "web-1", HostKey: "k", Level: Allowlist, Quiet: []string{"health"}}
 	if err := f.Save(want, known); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := f.For("web-1", "k"); err != nil || c != want {
+	if c, err := f.For("web-1", "k"); err != nil || !reflect.DeepEqual(c, want) {
 		t.Fatalf("%+v %v", c, err)
 	}
 	// The same name with another key keeps the limit but asks again.
-	if c, err := f.For("web-1", "other"); err != nil || c.Level != Allowlist || !c.Ask {
+	if c, err := f.For("web-1", "other"); err != nil || c.Level != Allowlist || !c.Ask || c.Quiet != nil {
 		t.Fatalf("%+v %v", c, err)
 	}
 	// A server that has gone is forgotten.
 	if err := f.Save(Choice{Server: "web-2", HostKey: "k", Level: Off}, []string{"web-2"}); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := f.For("web-1", "k"); c != Default("web-1", "k") {
+	if c, _ := f.For("web-1", "k"); !reflect.DeepEqual(c, Default("web-1", "k")) {
 		t.Fatalf("%+v", c)
 	}
-	for _, bad := range []Choice{{Server: "web-1", Level: "root"}, {Server: "web-9", Level: Off}} {
+	for _, bad := range []Choice{{Server: "web-1", Level: "root"}, {Server: "web-9", Level: Off}, {Server: "web-1", Level: Off, Quiet: []string{"a b"}}} {
 		if f.Save(bad, known) == nil {
 			t.Errorf("saved %+v", bad)
 		}

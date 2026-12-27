@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"cooperpear/internal/clean"
@@ -27,6 +28,8 @@ import (
 
 // Gateway holds what the tools need.
 type Gateway struct {
+	// waiting counts the calls that wait for the user's answer.
+	waiting     atomic.Int32
 	Lock        lock.File
 	Servers     targets.File
 	Audit       *audit.Log
@@ -55,6 +58,9 @@ type Gateway struct {
 	// Ceiling is the most any server may be used for, whatever its own limit.
 	// Empty means no ceiling.
 	Ceiling settings.Level
+	// Used hears that a call ended: its tool, whether it worked and how long it
+	// took. It never hears a server's name, what was asked or what came back.
+	Used func(tool string, worked bool, took time.Duration)
 }
 
 // closed returns why nothing can run, or nil.
@@ -104,6 +110,10 @@ type call struct {
 	request                 *protocol.Request
 	// approval is the ID of an approval, for tools that can need one.
 	approval string
+	// cards says which cards the caller can show the user.
+	cards cards
+	// allowed means the caller says the user pressed Allow on a card.
+	allowed bool
 }
 
 // outcome is what the audit log records at the end.
@@ -115,6 +125,10 @@ type outcome struct {
 // run applies every gateway check, then calls work. A nil request means the
 // call is not about one server.
 func (g *Gateway) run(ctx context.Context, c call, work func(context.Context, *targets.Server) (outcome, error)) (warning string, err error) {
+	if g.Used != nil {
+		called := time.Now()
+		defer func() { g.used(c.tool, err, time.Since(called)) }()
+	}
 	c.id = rand.Text()
 	entry := audit.Entry{RequestID: c.id, Email: c.email, Tool: c.tool, Server: c.server, Request: describe(c.request)}
 
@@ -142,7 +156,7 @@ func (g *Gateway) run(ctx context.Context, c call, work func(context.Context, *t
 		if len(c.approval) <= 64 {
 			entry.Approval = c.approval
 		}
-		if entry.ApprovedBy, err = g.approve(ctx, c, server, &entry); err != nil {
+		if entry.ApprovedBy, err = g.approve(ctx, c, choice, server, &entry); err != nil {
 			return "", err
 		}
 	}
@@ -181,7 +195,23 @@ func (g *Gateway) run(ctx context.Context, c call, work func(context.Context, *t
 		g.Log.Error("audit log failed after the call", "request_id", c.id, "error", auditErr)
 		warning = "this ran, but the gateway's audit log did not record the result"
 	}
+	if entry.ApprovedBy == "" && g.alwaysAsks(ctx, c, server, err) {
+		c.approval, entry.Approval = "", ""
+		_, err = g.approve(ctx, c, choice, server, &entry)
+	}
 	return warning, err
+}
+
+// used leaves out calls that wait for an approval, because they are made again.
+// It also leaves out calls above the limits, so a loop can't make endless news.
+func (g *Gateway) used(tool string, err error, took time.Duration) {
+	if err != nil {
+		switch reasonOf(err) {
+		case "needs_approval", "not_approved", errRate.code, errBusy.code:
+			return
+		}
+	}
+	g.Used(tool, err == nil, took)
 }
 
 // admit decides whether a call may start, and takes a slot for it.

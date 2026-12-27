@@ -8,3 +8,16 @@ useDefault = true
 description = "Made-up private keys in the redaction tests"
 targetRules = ["private-key"]
 paths = ['''^internal/clean/clean_test\.go$''', '''^attacks/cmd/attack/guard_request\.go$''']
+
+[[allowlists]]
+description = "The name of a kind of key at AWS, not a key"
+targetRules = ["generic-api-key"]
+regexes = ['''ECC_NIST_EDWARDS25519''']
+regexTarget = "line"
+
+[[allowlists]]
+description = "PostHog's public project token. It is made to sit in a web page. It can send events and can't read them"
+targetRules = ["generic-api-key"]
+paths = ['''^site/src/data/analytics\.ts$''']
+regexes = ['''phc_[A-Za-z0-9]{40,}''']
+condition = "AND"

@@ -24,7 +24,7 @@ No independent audit has been done.
 
 ## Who sees the data
 
-The project runs no servers of its own. Two companies are still in the path.
+This is for the version you host yourself. We run no part of it. Two companies are still in the path.
 
 | Party | What it can see |
 | --- | --- |
@@ -33,8 +33,9 @@ The project runs no servers of its own. Two companies are still in the path.
 | Your login provider | When you sign in |
 | GitHub | The IP address of your gateway, once a day, when it looks for a new version. You can turn that off |
 
-So "no third party sits in the middle" is not accurate and we must not publish it.
-Say this instead: "We run no servers. Your traffic passes through Anthropic and Cloudflare, and through nobody else we add."
+So there are third parties in the middle. We add nobody else.
+
+The [hosted version](https://cooperpear.com) is different, and this document does not cover it. There we run the gateway, so our service can reach your server, up to the limit you set on it.
 
 A hacked Cloudflare account, or Cloudflare itself, can mint valid Access tokens. The gateway would accept them.
 The guard's policy still applies.
@@ -93,7 +94,7 @@ The attacker has root on the gateway.
 | Mode | They can | They can't |
 | --- | --- | --- |
 | `read-only` | Read what the policy allows | Run an action or a command |
-| `allowlist` | Also run any named action, without approval | Run anything not named |
+| `allowlist` | Also run any named action, without approval, even one marked `always_ask` | Run anything not named |
 | `shell` | Run anything as the unprivileged user | Become root, unless the server has a local flaw |
 
 They can hide or fake update notices. They can't start an update on a target or choose its version.
@@ -144,8 +145,9 @@ The attacker has root on one target.
 | A changed host key accepted without checking | Never automatic. Shows old and new fingerprints | You can still say yes |
 | A page or message that gives you a harmful `allow` or `install` command to paste | The server shows the program, its arguments and whether it runs as root, or the gateway's address and the limit, and waits for a yes | It works if you say yes without reading |
 | An allowed script that takes orders from a file others can edit | The installer warns if the script is not owned by root | It cannot judge what a script does |
-| Claude controls a browser signed in to the approval page | The limit on each server | It can approve its own requests and raise its access up to that limit |
-| Asking turned off for a server | It is on until you turn it off, one server at a time | Claude, or text that steers it, can use everything the level allows |
+| Claude controls a browser signed in to the approval page | The limit on each server | It can approve its own requests, let actions run without asking and raise its access up to that limit |
+| Asking turned off for a server, or for one action | It is on until you turn it off, one server or action at a time. The server refuses an action marked `always_ask` without an approval, whatever the gateway's settings say | Claude, or text that steers it, can use everything the level allows |
+| **Allow in the chat** ticked for an action | Nothing is ticked at first. It never covers a free command or an action marked `always_ask`, and the audit log shows which way each yes was given | Any program that holds the agent's token, or a hook in a Claude Code session, can say yes for you. Treat a ticked action as one that a hijacked session can run |
 | Claude, or text that steers it, asks for access with a misleading reason | The page lists the access in fixed words and marks the reason as Claude's. Asking is limited, and the level can end after an hour | You can still say yes |
 | Prompts approved without reading | Each approval shows the exact request and expires | Habit |
 | Locked out of a server | The installer never edits your own keys or your main SSH settings without showing the change first | Keep a second way in |

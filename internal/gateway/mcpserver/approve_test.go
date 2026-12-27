@@ -41,7 +41,7 @@ func newApprovalRig(t *testing.T) approvalRig {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer((&approvals.Page{Store: store, Audit: r.g.Audit, Lock: r.g.Lock, Log: r.g.Log,
-		Servers: r.g.Servers, Settings: choices, Access: r.g.Approvals.Access, Modes: r.g.Modes, GuardNotice: r.g.GuardNotice}).Handler(checker, pageHost))
+		Servers: r.g.Servers, Settings: choices, Access: r.g.Approvals.Access, Modes: r.g.Modes, Info: r.g.Info, GuardNotice: r.g.GuardNotice}).Handler(checker, pageHost))
 	t.Cleanup(srv.Close)
 	return approvalRig{r, srv.URL}
 }
@@ -141,7 +141,7 @@ func TestApproval(t *testing.T) {
 	}
 
 	code, page := r.visit(t, mine, "/r/"+id, "", nil)
-	if code != 200 || !strings.Contains(page, "&lt;script&gt;") || strings.Contains(page, "<script>") || !strings.Contains(page, "Approve once") {
+	if code != 200 || !strings.Contains(page, "&lt;script&gt;") || strings.Count(page, "<script>") != 1 || !strings.Contains(page, "Approve once") {
 		t.Fatalf("%d %s", code, page)
 	}
 	if code, page := r.visit(t, mine, "/r/"+id, "https://"+pageHost, approve); code != 200 || !strings.Contains(page, "Approved.") {

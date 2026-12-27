@@ -122,7 +122,7 @@ func show(r Result) {
 func main() {
 	pattern := flag.String("run", "", "run only the attacks whose ID matches this")
 	out := flag.String("json", "out/results.json", "where to write the results")
-	slow := flag.Bool("slow", false, "also run the attack that has to wait 10 minutes")
+	slow := flag.Bool("slow", false, "also run the attack that has to wait 5 minutes")
 	compat := flag.Bool("compat", false, "run only the checks that programs of different ages work together")
 	flag.Parse()
 	re, err := regexp.Compile(*pattern)

@@ -168,8 +168,13 @@ func TestHostileServer(t *testing.T) {
 
 func TestParseReply(t *testing.T) {
 	job := strings.Repeat("a", 32)
-	read := &protocol.Request{ID: "x1", Op: protocol.OpReadFile}
-	state := &protocol.Request{ID: "x1", Op: protocol.OpJobStatus, Job: job}
+	read := &protocol.Request{V: 1, ID: "x1", Op: protocol.OpReadFile}
+	state := &protocol.Request{V: 1, ID: "x1", Op: protocol.OpJobStatus, Job: job}
+	infoV1 := &protocol.Request{V: 1, ID: "x1", Op: protocol.OpInfo}
+	infoV2 := &protocol.Request{V: 2, ID: "x1", Op: protocol.OpInfo}
+	policy := func(v, action string) string {
+		return `{"v":` + v + `,"id":"x1","info":{"guard_version":"v0.1.0","mode":"shell","read_paths":[],"logs":[],"services":[],"actions":[{"name":"a","title":"A","job_only":false` + action + `}]}}`
+	}
 	for name, tc := range map[string]struct {
 		r    *protocol.Request
 		text string
@@ -181,6 +186,11 @@ func TestParseReply(t *testing.T) {
 		"job":               {state, `{"v":1,"id":"x1","job":{"id":"` + job + `","state":"running","started":"x"}}`, true},
 		"result with no ID": {read, `{"v":1,"id":"","text":{"content":"a"}}`, false},
 		"another ID":        {read, `{"v":1,"id":"x2","text":{"content":"a"}}`, false},
+		"policy, version 1": {infoV1, policy("1", ``), true},
+		"policy, version 2": {infoV2, policy("2", `,"always_ask":true`), true},
+		"newer field in 1":  {infoV1, policy("1", `,"always_ask":true`), false},
+		"1 for 2":           {infoV2, policy("1", ``), false},
+		"an old guard":      {infoV2, `{"v":1,"id":"","error":{"code":"bad_request","message":"no"}}`, true},
 		"another version":   {read, `{"v":2,"id":"x1","text":{"content":"a"}}`, false},
 		"error and result":  {read, `{"v":1,"id":"x1","error":{"code":"denied","message":"no"},"text":{"content":"a"}}`, false},
 		"wrong result":      {read, `{"v":1,"id":"x1","run":{"exit_code":0,"duration_ms":1,"output":""}}`, false},
@@ -202,7 +212,7 @@ func TestParseReply(t *testing.T) {
 func FuzzParseReply(f *testing.F) {
 	f.Add([]byte(`{"v":1,"id":"x1","text":{"content":"a"}}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		reply, err := parseReply(data, &protocol.Request{ID: "x1", Op: protocol.OpReadFile})
+		reply, err := parseReply(data, &protocol.Request{V: 1, ID: "x1", Op: protocol.OpReadFile})
 		if err == nil && reply.Text == nil && reply.Error == nil {
 			t.Error("accepted a reply with nothing in it")
 		}

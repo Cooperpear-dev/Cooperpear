@@ -17,8 +17,12 @@ import (
 )
 
 const (
-	// Version is the protocol version. The guard refuses any other.
+	// Version is the first protocol version. Every guard knows it, and it never
+	// changes.
 	Version = 1
+	// VersionApprovals adds Request.Approved and Action.AlwaysAsk. Guards from
+	// v0.1.0 know it.
+	VersionApprovals = 2
 	// MaxRequestBytes is the largest request the guard will read.
 	MaxRequestBytes = 64 << 10
 	// MaxReplyBytes is more than any reply the guard sends. The gateway should
@@ -81,6 +85,10 @@ type Request struct {
 	Action  string `json:"action,omitempty"`
 	Command string `json:"command,omitempty"`
 	Job     string `json:"job,omitempty"`
+
+	// Approved says that the owner approved this exact request. The guard
+	// can't check that. From version 2.
+	Approved bool `json:"approved,omitempty"`
 }
 
 // Error is a failed request.
@@ -126,6 +134,9 @@ type Action struct {
 	Title string `json:"title"`
 	// JobOnly means the action can take longer than a direct call allows.
 	JobOnly bool `json:"job_only"`
+	// AlwaysAsk means the guard refuses to run it without an approval. From
+	// version 2.
+	AlwaysAsk bool `json:"always_ask,omitempty"`
 }
 
 // Status is the health of the server.
@@ -279,7 +290,7 @@ func ParseRequest(data []byte) (*Request, *Error) {
 	if err := StrictUnmarshal(data, &r); err != nil {
 		return nil, Errorf(CodeBadRequest, "request is not valid: %v", err)
 	}
-	if r.V != Version {
+	if r.V != Version && r.V != VersionApprovals {
 		return nil, Errorf(CodeBadRequest, "protocol version %d is not supported", r.V)
 	}
 	if !idRE.MatchString(r.ID) {
@@ -298,6 +309,9 @@ func checkFields(r *Request) *Error {
 	// Blank each field the operation uses. Anything left does not belong.
 	rest := *r
 	rest.V, rest.ID, rest.Actor, rest.Op = 0, "", "", ""
+	if r.V >= VersionApprovals && r.Action != "" && (r.Op == OpRunAction || r.Op == OpStartJob) {
+		rest.Approved = false
+	}
 	bad := func(msg string) *Error { return Errorf(CodeBadRequest, "%s", msg) }
 
 	switch r.Op {

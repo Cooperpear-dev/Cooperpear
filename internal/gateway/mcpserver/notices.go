@@ -54,7 +54,8 @@ func noticeText(n *updates.Notice) string { return "Update notice from CooperPea
 // addNotices puts a notice for each server that needs one before the rest of
 // the reply, outside the part that came from a server.
 func (g *Gateway) addNotices(r *mcp.CallToolResult, names ...string) {
-	if g.Updates == nil {
+	// A card can't carry text. The notice goes with the reply after it.
+	if g.Updates == nil || r.RequestState != "" {
 		return
 	}
 	var notices []mcp.Content

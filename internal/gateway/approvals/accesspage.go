@@ -3,15 +3,18 @@
 package approvals
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"cooperpear/internal/gateway/audit"
 	"cooperpear/internal/gateway/settings"
+	"cooperpear/internal/protocol"
 )
 
 // accessView is one request for access, in the page's own words.
@@ -20,12 +23,60 @@ type accessView struct {
 	NowName, WantName, WantAbout string
 	// Asks says whether each change will still wait for the owner.
 	Asks bool
+	// Quiet names the actions that don't.
+	Quiet []string
 	// Buttons is set while there is a level to approve, and Brief if it can be
 	// for an hour.
 	Buttons, Brief bool
+	// The rest is about what the server's own policy allows now. Asked is set
+	// if the server answered. Raised means its limit covers the level.
+	Asked, Raised bool
+	// Kept means the owner has not lowered the level since.
+	Kept      bool
+	LimitName string
+	Actions   []string
+	// Left are the commands that may still have to be run on the server.
+	Left []string
 }
 
 func (a accessView) Waiting() bool { return a.State == Waiting }
+
+// Given means the owner said yes to a level. Folders and logs can't be given
+// here.
+func (a accessView) Given() bool { return a.State == Approved && a.Level != "" }
+
+// Empty means the level would give Claude nothing to run.
+func (a accessView) Empty() bool {
+	return a.Asked && a.Level == settings.Allowlist && len(a.Actions) == 0
+}
+
+// Ready means all of it works now. A server doesn't say which units its logs
+// come from, so a request with logs is never sure enough to call ready.
+func (a accessView) Ready() bool {
+	return a.Given() && a.Raised && a.Kept && !a.Empty() && len(a.Left) == 0
+}
+
+// NewFolders returns the folders that the server's policy doesn't cover yet.
+func NewFolders(folders, allowed []string) []string {
+	return slices.DeleteFunc(slices.Clone(folders), func(f string) bool {
+		return slices.ContainsFunc(allowed, func(p string) bool { return f == p || strings.HasPrefix(f, p+"/") })
+	})
+}
+
+// maxActionNames is the most action names shown in one place.
+const maxActionNames = 20
+
+// ActionNames lists the actions in a server's policy. The server is not
+// trusted, so anything that isn't a plain name is left out.
+func ActionNames(info *protocol.Info) []string {
+	var out []string
+	for _, a := range info.Actions {
+		if protocol.ValidName(a.Name) && len(out) < maxActionNames {
+			out = append(out, a.Name)
+		}
+	}
+	return out
+}
 
 func levelName(l settings.Level) (name, about string) {
 	for _, t := range levelText {
@@ -36,25 +87,38 @@ func levelName(l settings.Level) (name, about string) {
 	return "Off", ""
 }
 
-// describe puts a request in the page's own words. The caller must have
-// checked that the settings can be read.
-func (p *Page) describe(a Access) accessView {
+// describe puts a request in the page's own words, and asks the server what it
+// allows now.
+func (p *Page) describe(ctx context.Context, email string, a Access) accessView {
 	v := accessView{Access: a, Asks: true, Buttons: a.State == Waiting && a.Level != "", Brief: !a.pastLimit()}
 	v.NowName, _ = levelName(a.Now)
 	v.WantName, v.WantAbout = levelName(a.Level)
 	if c, err := p.Settings.For(a.Server, a.HostKey); err == nil {
-		v.Asks = c.Ask
+		v.Asks, v.Quiet, v.Kept = c.Ask, c.Quiet, c.Level.Covers(a.Level)
+	}
+	v.Left = a.Commands()
+	if a.Level == "" || (a.State != Waiting && a.State != Approved) || p.Info == nil {
+		return v
+	}
+	server, err := p.Servers.Find(a.Server)
+	if err != nil || server.HostKey != a.HostKey {
+		return v
+	}
+	if info := p.Info(ctx, email, server); info != nil {
+		a.Limit, a.Folders = settings.Level(info.Mode), NewFolders(a.Folders, info.ReadPaths)
+		v.Asked, v.Raised, v.Actions, v.Left = true, !a.pastLimit(), ActionNames(info), a.Commands()
+		v.LimitName, _ = levelName(a.Limit)
 	}
 	return v
 }
 
-func (p *Page) access(w http.ResponseWriter, status int, email, message, id string) {
+func (p *Page) access(ctx context.Context, w http.ResponseWriter, status int, email, message, id string) {
 	a, ok := p.Access.Get(id)
 	if !ok {
 		p.show(w, http.StatusNotFound, view{Email: email, Message: "There is no such request. It may have expired."})
 		return
 	}
-	v := p.describe(a)
+	v := p.describe(ctx, email, a)
 	p.show(w, status, view{Email: email, Message: message, Access: &v})
 }
 
@@ -62,13 +126,14 @@ var (
 	errGone    = errors.New("that server has been removed or has changed")
 	errAlready = errors.New("this server already allows that")
 	errAnswer  = errors.New("that answer does not fit this request")
-	errSave    = errors.New("the gateway could not save this")
+	errFull    = errors.New("too many actions on this server already run without asking")
+	errSave    = errors.New("CooperPear could not save this")
 )
 
 // answerAccess gives or refuses access. Giving it can't pass the server's own
 // limit, because the guard checks that itself.
-func (p *Page) answerAccess(w http.ResponseWriter, id, email, answer string) {
-	say := func(status int, message string) { p.access(w, status, email, message, id) }
+func (p *Page) answerAccess(ctx context.Context, w http.ResponseWriter, id, email, answer string) {
+	say := func(status int, message string) { p.access(ctx, w, status, email, message, id) }
 	// "done" means the owner ran the command for a request with no level.
 	give := answer == "always" || answer == "brief" || answer == "done"
 	if !give && answer != "refuse" {
@@ -76,7 +141,7 @@ func (p *Page) answerAccess(w http.ResponseWriter, id, email, answer string) {
 		return
 	}
 	if give && p.Lock.Locked() {
-		say(http.StatusForbidden, "The gateway is locked, so nothing can be approved.")
+		say(http.StatusForbidden, "CooperPear is locked, so nothing can be approved.")
 		return
 	}
 	var until *time.Time
@@ -101,7 +166,9 @@ func (p *Page) answerAccess(w http.ResponseWriter, id, email, answer string) {
 			}
 			return nil
 		}
-		choice, known, err := p.current(a)
+		p.saving.Lock()
+		defer p.saving.Unlock()
+		choice, known, err := p.current(a.Server, a.HostKey)
 		if err != nil {
 			return err
 		}
@@ -135,33 +202,40 @@ func (p *Page) answerAccess(w http.ResponseWriter, id, email, answer string) {
 		say(http.StatusNotFound, "")
 	case errors.Is(err, ErrNotRecorded):
 		p.Log.Error("audit log failed, answer not accepted", "error", err)
-		say(http.StatusInternalServerError, "The audit log is not working, so your answer was not accepted.")
+		say(http.StatusInternalServerError, "The log is not working, so your answer was not accepted.")
 	case errors.Is(err, errSave):
 		p.Log.Error("could not save the access settings", "error", err)
-		say(http.StatusInternalServerError, "The gateway could not save this, so nothing was changed.")
+		say(http.StatusInternalServerError, "CooperPear could not save this, so nothing was changed.")
 	case err != nil:
 		say(http.StatusConflict, "Nothing was changed: "+err.Error()+".")
 	case !give:
 		say(http.StatusOK, "Refused. Nothing was changed.")
 	case answer == "done":
-		say(http.StatusOK, "Closed. Go back to Claude and tell it to carry on.")
+		say(http.StatusOK, "Closed. Go back to your AI agent and tell it to carry on.")
 	default:
 		name, _ := levelName(a.Level)
 		message := "Approved: " + name + " on " + a.Server
 		if until != nil {
 			message += ", until " + until.Format("15:04") + " UTC"
 		}
-		if len(a.Commands()) > 0 {
-			say(http.StatusOK, message+". There is one more step below.")
-			return
+		v := p.describe(ctx, email, a)
+		switch {
+		case a.pastLimit() && !v.Raised:
+			message += ", but it does not work yet. There is a step left on the server, below."
+		case v.Empty():
+			message += ", but your AI agent still has nothing to run. See below."
+		case len(v.Left) > 0:
+			message += ". There is one more step below."
+		default:
+			message += ". Go back to your AI agent and tell it to carry on."
 		}
-		say(http.StatusOK, message+". Go back to Claude and tell it to carry on.")
+		p.show(w, http.StatusOK, view{Email: email, Message: message, Access: &v})
 	}
 }
 
 // current returns the owner's present choice for the server that a request is
 // about, and the names of every known server.
-func (p *Page) current(a Access) (settings.Choice, []string, error) {
+func (p *Page) current(server, hostKey string) (settings.Choice, []string, error) {
 	servers, err := p.Servers.Load()
 	if err != nil {
 		return settings.Choice{}, nil, fmt.Errorf("%w: %w", errSave, err)
@@ -170,12 +244,12 @@ func (p *Page) current(a Access) (settings.Choice, []string, error) {
 	found := false
 	for _, s := range servers {
 		known = append(known, s.Name)
-		found = found || (s.Name == a.Server && s.HostKey == a.HostKey && !s.Revoked)
+		found = found || (s.Name == server && s.HostKey == hostKey && !s.Revoked)
 	}
 	if !found {
 		return settings.Choice{}, nil, errGone
 	}
-	c, err := p.Settings.For(a.Server, a.HostKey)
+	c, err := p.Settings.For(server, hostKey)
 	if err != nil {
 		return c, nil, fmt.Errorf("%w: %w", errSave, err)
 	}
@@ -186,9 +260,9 @@ func (p *Page) current(a Access) (settings.Choice, []string, error) {
 // the server's checked name and the link. Claude chose the reason, folders and
 // logs, so those are only on the page.
 func (a Access) Message(link string) (subject, text, html string) {
-	subject = "CooperPear: Claude is asking for access to " + a.Server
+	subject = "CooperPear: an AI agent is asking for access to " + a.Server
 	now, _ := levelName(a.Now)
-	lines := []string{"Claude is asking for more access to " + a.Server + ".", "It has now: " + now + "."}
+	lines := []string{"Your AI agent is asking for more access to " + a.Server + ".", "It has now: " + now + "."}
 	if a.Level != "" {
 		name, about := levelName(a.Level)
 		lines = append(lines, "It wants: "+name+". "+about)
@@ -198,6 +272,9 @@ func (a Access) Message(link string) (subject, text, html string) {
 	}
 	if n := len(a.Logs); n > 0 {
 		lines = append(lines, fmt.Sprintf("It wants to read more logs: %d.", n))
+	}
+	if len(a.Commands()) > 0 {
+		lines = append(lines, "Your yes is not enough by itself. The page shows a command to run on the server too.")
 	}
 	last := "Opening the page changes nothing. You decide there. The request ends at " + a.Expires.UTC().Format("15:04 on 2 January") + " UTC."
 	text = strings.Join(lines, "\n") + "\n\nSee why, and say yes or no:\n" + link + "\n\n" + last + "\n"

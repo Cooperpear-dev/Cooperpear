@@ -202,6 +202,8 @@ The gateway never retries. If no valid reply comes back, it tells Claude that th
 
 ## Access settings
 
+The approval page has one small script, which copies a command when you press its copy button. The page policy names it by its hash, so a browser runs nothing else there.
+
 Open **Servers** on the approval page, at `https://approve.example.com/servers`. Open a server, choose a level and press **Save**. It applies at once, and stops a running call it no longer allows. A job already running on the server carries on.
 
 | Level | Claude can |
@@ -213,8 +215,11 @@ Open **Servers** on the approval page, at `https://approve.example.com/servers`.
 
 - **The server's own limit always wins.** The limit is the mode in the guard's policy. The page greys out anything above it. To change it, run `sudo cooperpear-guard limit LEVEL` on the server.
 - **Ask me before each change** turns approvals on or off for that server. Reading never asks.
+- **Runs without asking** lists the server's actions. A ticked one runs straight away while the rest still ask. It does the same as `without_approval`, from the page. Free commands can't be ticked.
+- **Allow in the chat** lets you answer an action on a card in the chat. See [cards in the chat](#cards-in-the-chat). Nothing is ticked until you tick it. Free commands and actions that always ask can't be ticked.
+- **Always asks** marks an action that its server runs only with an approval. Nothing on this page changes that, not even turning asking off. Set it on the server with `cooperpear-guard allow -always-ask`.
 - Until you choose, the level is the server's limit and each change asks.
-- If a server is added again under an old name, or gets a new host key, its level stays and asking is turned back on.
+- If a server is added again under an old name, or gets a new host key, its level stays, asking is turned back on and every tick is removed.
 - The audit log records each change before it is saved.
 - If the settings file is damaged, every request to a server is refused. To start again, delete it as root. Every server then goes back to its limit, with asking on.
 
@@ -232,8 +237,10 @@ When Claude needs more than a server allows, it can ask with `request_access`. Y
 | A level up to the server's limit | Press Approve |
 | A level above the limit | Press Approve, then paste the command from the page on the server. There is no 1 hour choice, because the limit on the server would stay raised |
 | A folder or a log | Paste the command from the page on the server, then press **I've run the command** |
-| A named action | Add it to the policy by hand. Claude can't ask for one |
+| A named action | Claude can't ask for one. Add it on the server with `sudo cooperpear-guard allow -action` |
 
+- **Set actions** adds no actions by itself. If the server has none, Claude still has nothing to run.
+- After a yes, the page asks the server what it allows. It says **Not working yet** until the command has been run there, and **This works now** once the access is real. Claude is told to check too.
 - You can always change the level yourself under **Servers** instead.
 - After an hour, the level goes back to what it was, and calls it no longer allows are stopped. A job already running on the server carries on.
 - **Ask me before each change** stays as you set it. The page says so if it is off.
@@ -249,17 +256,34 @@ What this does not stop: the same as for [access settings](#access-settings). A 
 
 ## Approvals
 
-With approvals on for a server, `run_action`, `run_command` and `start_job` don't run at first. Claude gets a link to give you. You open it, read the request and press **Approve once** or **Refuse**. Then tell Claude to carry on.
+With approvals on for a server, `run_action`, `run_command` and `start_job` don't run at first. Claude gets a link to give you. You open it, read the request and press **Approve once** or **Refuse**. Claude calls again and waits for your answer, up to 45 seconds a time, so you don't have to tell it.
 
 - An approval covers one exact request: the person, tool, server, address, host key and full command or action. Change any part and it is refused.
-- It works once. A request waits 10 minutes. An approval lasts 5 minutes.
+- To let an action run without asking from now on, type `approve` in the box on its request. It is the same setting as **Runs without asking**, for that action on that server. Untick it there to be asked again. A free command can't have this, and nor can an action that always asks.
+- An approval works once. A request waits an hour. An approval lasts 5 minutes.
 - Up to 10 requests can wait. A restart forgets them all.
 - The page has its own sign-in. A token for one application is refused by the other.
+- The page tells Cloudflare not to rewrite it (`Cache-Control: no-transform`). Otherwise Cloudflare shows every email address on it as `[email protected]`.
 - The page numbers each line of a command and spells out any character that isn't plain ASCII.
 - An approval can be spent on a call that then fails. Ask again.
 - The audit log records who asked, who answered and when it was used.
 
-What this does not stop:
+### Cards in the chat
+
+Some apps can show a card while a tool call waits. MCP calls this elicitation. The gateway uses it when the app says it can, on MCP version 2026-07-28. Any other app gets the link as text.
+
+| Card | When | Who says yes |
+| --- | --- | --- |
+| A link to the approval page | Every request, unless the next row applies | You, on the signed-in page. What the app reports is ignored |
+| Accept and Decline, or Allow and Refuse | Actions you ticked under **Allow in the chat** | The app. The gateway has only its word |
+
+- **Allow in the chat is weaker than the page.** A program that holds the agent's token can press the button. In Claude Code, so can a hook in the project's settings, with no card shown. We tried that and it works. Use it for actions you would nearly let run without asking, such as a restart. Never use it for a deploy.
+- The audit log writes `(in the chat)` after the email for a yes given on that card.
+- **Decline** on either card refuses the request. If nobody answers, it stays on the approval page.
+- The cards show the action and the server's name. The server's own description of the action is only on the page, because a hacked server could write it.
+- Up to 10 calls can wait at once. They don't use up the slots for running calls.
+
+What approvals do not stop:
 
 - **A hacked gateway.** It runs the page, so it can skip it. Approvals do not protect against that. The guard's policy still holds.
 - **Claude using your browser.** If Claude can control a browser where you are signed in, it can press the button.

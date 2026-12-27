@@ -38,8 +38,15 @@ func WriteFile(path string, data []byte, mode fs.FileMode) (err error) {
 		}
 	}()
 	if old != nil {
-		if st, ok := old.Sys().(*syscall.Stat_t); ok {
-			if err = tmp.Chown(int(st.Uid), int(st.Gid)); err != nil {
+		var made fs.FileInfo
+		if made, err = tmp.Stat(); err != nil {
+			return err
+		}
+		was, is := old.Sys().(*syscall.Stat_t), made.Sys().(*syscall.Stat_t)
+		// Only when they differ. A locked-down service is refused every chown,
+		// even one that changes nothing.
+		if was.Uid != is.Uid || was.Gid != is.Gid {
+			if err = tmp.Chown(int(was.Uid), int(was.Gid)); err != nil {
 				return err
 			}
 		}

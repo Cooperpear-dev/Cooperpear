@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"cooperpear/internal/siteguard"
 	"cooperpear/internal/version"
 )
 
@@ -66,11 +67,20 @@ type Checker struct {
 	// callers do not run it.
 	ShowGateway bool
 	Log         *slog.Logger
+	// Site is for the hosted version, whose guard comes from our own site. It
+	// holds the keys that may sign the list there.
+	Site *Site
 
-	url    string
+	url    string // For tests.
 	client *http.Client
 	mu     sync.Mutex
 	news   *News
+}
+
+// Site says where our own site keeps its signed list of guards.
+type Site struct {
+	// List and Guide are addresses. Keys is as in siteguard.Keys.
+	List, Guide, Keys string
 }
 
 // Run looks for news once a day until ctx ends. Without it, guards are only
@@ -94,6 +104,9 @@ func (c *Checker) check(ctx context.Context) error {
 	address, client := c.url, c.client
 	if address == "" {
 		address = NewsURL
+		if c.Site != nil {
+			address = c.Site.List
+		}
 	}
 	if client == nil {
 		client = newClient()
@@ -118,7 +131,11 @@ func (c *Checker) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	news, err := parseNews(data)
+	parse := parseNews
+	if c.Site != nil {
+		parse = c.Site.open
+	}
+	news, err := parse(data)
 	if err != nil {
 		return err
 	}
@@ -126,6 +143,18 @@ func (c *Checker) check(ctx context.Context) error {
 	c.news = news
 	c.mu.Unlock()
 	return nil
+}
+
+func (s *Site) open(data []byte) (*News, error) {
+	keys, err := siteguard.Keys(s.Keys)
+	if err != nil {
+		return nil, err
+	}
+	l, err := siteguard.Open(data, keys)
+	if err != nil {
+		return nil, err
+	}
+	return &News{Latest: l.Version, SafeGuard: l.Safe}, nil
 }
 
 func newClient() *http.Client {
@@ -187,10 +216,14 @@ func (c *Checker) Guard(server, reported string) *Notice {
 	if c == nil {
 		return nil
 	}
+	guide := Guide
+	if c.Site != nil {
+		guide = c.Site.Guide
+	}
 	v, ok := version.Parse(reported)
 	if !ok {
 		return &Notice{Urgent: true,
-			Text: fmt.Sprintf("The guard on %s gives no version number, so it is a test build or from before the first release. Install a release on that server: %s", server, Guide)}
+			Text: fmt.Sprintf("The guard on %s gives no version number, so it is a test build or from before the first release. Install a release on that server: %s", server, guide)}
 	}
 	// A guard newer than the gateway is fine. See docs/UPDATES.md.
 	target, known := version.Parse(c.Gateway)

@@ -29,10 +29,12 @@ const usage = `Usage: cooperpear-guard COMMAND
   allow [-folder PATH] [-log UNIT]
             let the gateway read a folder, or a systemd unit's log, such as
             nginx.service. Repeat a flag to add several (root)
-  allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] -- PROGRAM [ARGUMENT...]
-            let Claude ask to run this one program, with exactly these
+  allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] [-always-ask]
+            -- PROGRAM [ARGUMENT...]
+            let your AI agent ask to run this one program, with exactly these
             arguments. PROGRAM is a full path. -sudo runs it as root. Set
-            -timeout for one that needs more than 45 seconds (root)
+            -timeout for one that needs more than 45 seconds. With -always-ask nobody can let it
+            run without an approval, which suits a deploy (root)
   apply     check the policy after you edit it, and update the sudo rules (root)
   update    get the latest release, check its signature and upgrade to it (root)
   auto-update on|off
@@ -167,7 +169,10 @@ func installer(command string, args []string) error {
 		flags.StringVar(&o.From, "from", "", "")
 		flags.StringVar(&o.Key, "key", "", "")
 		flags.StringVar(&o.Limit, "limit", "", "")
-		flags.BoolVar(&o.Enrol, "enrol", false, "") // For add.sh.
+		// For add.sh.
+		flags.BoolVar(&o.Enrol, "enrol", false, "")
+		flags.StringVar(&o.Account, "account", "", "")
+		flags.StringVar(&o.Key2, "key2", "", "")
 		run = guardinstall.Install
 	case "update":
 		flags.BoolVar(&unattended, "unattended", false, "") // For the timer.
@@ -188,6 +193,7 @@ func installer(command string, args []string) error {
 		flags.StringVar(&action.Title, "title", "", "")
 		flags.BoolVar(&action.Sudo, "sudo", false, "")
 		flags.IntVar(&action.TimeoutSeconds, "timeout", 0, "")
+		flags.BoolVar(&action.AlwaysAsk, "always-ask", false, "")
 		run = guardinstall.Allow
 	case "uninstall":
 		flags.BoolVar(&o.KeepLogs, "keep-logs", false, "")
@@ -228,8 +234,8 @@ func installer(command string, args []string) error {
 			o.Action = &action
 			return run(o, os.Stdin, os.Stdout)
 		}
-		if action.Title != "" || action.Sudo || action.TimeoutSeconds != 0 {
-			return fmt.Errorf("-title, -sudo and -timeout need -action NAME")
+		if action.Title != "" || action.Sudo || action.TimeoutSeconds != 0 || action.AlwaysAsk {
+			return fmt.Errorf("-title, -sudo, -timeout and -always-ask need -action NAME")
 		}
 	}
 	if flags.NArg() > 0 {

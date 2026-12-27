@@ -52,7 +52,9 @@ func New(p Paths) (*Guard, error) {
 // may be hostile.
 func Serve(p Paths, in io.Reader, out io.Writer, sshCommand string) {
 	reply := serve(p, in, sshCommand)
-	reply.V = protocol.Version
+	if reply.V == 0 {
+		reply.V = protocol.Version // The request could not be read.
+	}
 	data, err := json.Marshal(reply)
 	if err != nil {
 		return
@@ -109,7 +111,9 @@ func serve(p Paths, in io.Reader, sshCommand string) protocol.Reply {
 	if perr != nil {
 		return refuse(protocol.Reply{Error: perr})
 	}
-	return g.handle(r)
+	reply := g.handle(r)
+	reply.V = r.V
+	return reply
 }
 
 const (
@@ -199,16 +203,19 @@ func (g *Guard) argvOf(r *protocol.Request) string {
 }
 
 // allowAction checks the policy and prepares a named action.
-func (g *Guard) allowAction(name string, asJob bool) (task, *protocol.Error) {
+func (g *Guard) allowAction(r *protocol.Request) (task, *protocol.Error) {
 	if g.Policy.Mode == ModeReadOnly {
 		return task{}, protocol.Errorf(protocol.CodeDenied, "this server is read-only")
 	}
-	a := g.Policy.action(name)
+	a := g.Policy.action(r.Action)
 	if a == nil {
-		return task{}, protocol.Errorf(protocol.CodeDenied, "the policy on this server has no action called %s", name)
+		return task{}, protocol.Errorf(protocol.CodeDenied, "the policy on this server has no action called %s", r.Action)
 	}
-	if a.jobOnly() && !asJob {
+	if a.jobOnly() && r.Op != protocol.OpStartJob {
 		return task{}, protocol.Errorf(protocol.CodeDenied, "this action can take a long time, start it as a job")
+	}
+	if a.AlwaysAsk && !r.Approved {
+		return task{}, protocol.Errorf(protocol.CodeDenied, "this server runs this action only with an approval each time")
 	}
 	return g.actionTask(a)
 }
@@ -224,7 +231,7 @@ func (g *Guard) allowCommand(command string, timeout time.Duration) (task, *prot
 func (g *Guard) do(r *protocol.Request) (reply protocol.Reply) {
 	switch r.Op {
 	case protocol.OpInfo:
-		reply.Info = g.info()
+		reply.Info = g.info(r.V)
 	case protocol.OpStatus:
 		reply.Status = g.status()
 	case protocol.OpReadLogs:
@@ -233,7 +240,7 @@ func (g *Guard) do(r *protocol.Request) (reply protocol.Reply) {
 		reply.Text, reply.Error = g.readFile(r)
 	case protocol.OpRunAction:
 		var t task
-		if t, reply.Error = g.allowAction(r.Action, false); reply.Error == nil {
+		if t, reply.Error = g.allowAction(r); reply.Error == nil {
 			reply.Run, reply.Error = g.runNow(t, false)
 		}
 	case protocol.OpRunCommand:
@@ -244,7 +251,7 @@ func (g *Guard) do(r *protocol.Request) (reply protocol.Reply) {
 		}
 	case protocol.OpStartJob:
 		if r.Action != "" {
-			_, reply.Error = g.allowAction(r.Action, true)
+			_, reply.Error = g.allowAction(r)
 		} else {
 			_, reply.Error = g.allowCommand(r.Command, time.Second)
 		}
@@ -261,7 +268,7 @@ func (g *Guard) do(r *protocol.Request) (reply protocol.Reply) {
 	return reply
 }
 
-func (g *Guard) info() *protocol.Info {
+func (g *Guard) info(v int) *protocol.Info {
 	i := &protocol.Info{
 		GuardVersion: Version, Mode: string(g.Policy.Mode),
 		ReadPaths: append([]string{}, g.Policy.ReadPaths...),
@@ -272,7 +279,7 @@ func (g *Guard) info() *protocol.Info {
 	}
 	if g.Policy.Mode != ModeReadOnly {
 		for _, a := range g.Policy.Actions {
-			i.Actions = append(i.Actions, protocol.Action{Name: a.Name, Title: a.Title, JobOnly: a.jobOnly()})
+			i.Actions = append(i.Actions, protocol.Action{Name: a.Name, Title: a.Title, JobOnly: a.jobOnly(), AlwaysAsk: a.AlwaysAsk && v >= protocol.VersionApprovals})
 		}
 	}
 	return i

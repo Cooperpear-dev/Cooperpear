@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"cooperpear/internal/gateway/access"
 	"cooperpear/internal/gateway/approvals"
 	"cooperpear/internal/gateway/settings"
 	"cooperpear/internal/protocol"
@@ -41,7 +40,7 @@ func TestCeiling(t *testing.T) {
 	}
 	// The ceiling holds under the tools too.
 	for _, op := range []protocol.Op{protocol.OpRunCommand, protocol.OpStartJob} {
-		out := r.g.one(t.Context(), access.Identity{Email: email}, "test", "web-1", protocol.Request{Op: op, Command: "id"}, "")
+		out := r.g.one(t.Context(), call{email: email, tool: "test", server: "web-1", request: &protocol.Request{Op: op, Command: "id"}})
 		if text, _ := json.Marshal(out); !out.IsError || !strings.Contains(string(text), "not_allowed") {
 			t.Errorf("%s: %s", op, text)
 		}

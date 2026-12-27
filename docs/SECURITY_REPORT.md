@@ -1,6 +1,6 @@
 # Security report
 
-Last updated: 26 December 2026.
+Last updated: 27 December 2026.
 
 This is AI testing by the same tool that wrote the code. No independent audit has been done. Treat it as a record of what was tried, not as a promise that the system is safe.
 
@@ -20,16 +20,16 @@ Five things. The first four are kept in the repo and repeatable.
 4. **Hacked gateway.** The `hacked-gateway` attack states the threat model's section 4 table and checks it on each target in each mode. Because the guard attacks all connect with the gateway's own key, they already run from the hacked-gateway position.
 5. **A fresh reviewer.** A separate session that had seen only the code and the threat model, not the attacks or this report, tried to break the design in its own containers. Its write-up is in [security/fresh-review-2026-12-26.md](security/fresh-review-2026-12-26.md). This is still the same tool that wrote the code, not an outside auditor.
 
-At the last full run, every attack held except two marked "not run". Both held in separate runs: `approve-expired`, which takes 10 minutes and needs `-slow`, and `shell-many-processes`, which needs a cgroup v2 host. `scripts/test.sh full` now runs both on a cgroup v2 computer.
+At the last full run, every attack held except two marked "not run". Both held in separate runs: `approve-expired`, which waits for approvals to end and needs `-slow`, and `shell-many-processes`, which needs a cgroup v2 host. `scripts/test.sh full` now runs both on a cgroup v2 computer.
 
 ## Findings
 
-The attacks found 18 problems. None was high severity. High would mean getting past the policy on a target, reading the SSH key, or changing the policy or audit log. Nothing did that.
+The attacks and reviews found 22 problems. None was high severity. High would mean getting past the policy on a target, reading the SSH key, or changing the policy or audit log. Nothing did that.
 
 Every finding is fixed, and each was attacked again after the fix and held. The full list, with the commit that fixed each one, is in [attacks/FINDINGS.md](../attacks/FINDINGS.md). In short:
 
-- Six were medium: a log could hide later lines from Claude with an escape code or a fake key header; a lease on a file could hang the guard; nothing capped unfinished requests; `cron` and `at` could run work after a lock; a root action's children could outlive its time limit.
-- Twelve were low: invisible characters in output, a hard-link race that read one extra file, a repeated field taking the second value, a few actions leaving no audit entry, a password reaching the gateway's log, several installer problems, and a double audit entry when two people answered one approval at once.
+- Eight were medium: a log could hide later lines from Claude with an escape code or a fake key header; a lease on a file could hang the guard; nothing capped unfinished requests; `cron` and `at` could run work after a lock, and so could a copy of systemd that starts at boot; one command could start 1,000 processes; a root action's children could outlive its time limit.
+- Fourteen were low: the built-in block list missing copies and odd names of secret files, invisible characters in output, a hard-link race that read one extra file, a repeated field taking the second value, a few actions leaving no audit entry, a password reaching the gateway's log, several installer problems, and a double audit entry when two people answered one approval at once.
 
 The scans and fuzzing found nothing beyond what the accept lists explain.
 

@@ -16,7 +16,7 @@ The gateway's own docs also list a gap that has no attack yet: a call that does 
 
 ## Fixed
 
-Each one was attacked again after the fix, and held.
+Each one was attacked again after the fix, and held. The commits and pull requests named here are in the private repository where the work is done, so they don't open from here.
 
 | Attack | Severity | What happened | Fixed in |
 | --- | --- | --- | --- |

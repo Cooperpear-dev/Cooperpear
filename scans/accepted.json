@@ -214,100 +214,6 @@
     "why": "Only the page's own style sheet, built into the program. The approve-page-text attack checks everything else is escaped."
   },
   {
-    "tool": "trivy",
-    "rule": "licence",
-    "files": [
-      "site/package-lock.json"
-    ],
-    "licences": [
-      "LGPL-3.0-or-later",
-      "MPL-2.0",
-      "Apache-2.0 AND LGPL-3.0-or-later",
-      "Apache-2.0 AND LGPL-3.0-or-later AND MIT"
-    ],
-    "why": "The marketing site's build tools (the sharp image codecs and lightningcss). LGPL-3.0, MPL-2.0 and Apache-2.0 all work with AGPL-3.0 for us as a distributor: we ship them unchanged, not statically bound. The site thread records the licence check in docs/SITE.md. A new or different licence here still shows as new."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G304",
-    "files": [
-      "hosted/cmd/cooperpear-hosted/main.go",
-      "hosted/vault/tenant.go",
-      "hosted/vault/vault.go"
-    ],
-    "why": "Paths come from the command line and settings, or are fixed names in a customer's folder. ticket.ValidID allows only 26 letters and digits as the folder's name."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G703",
-    "files": [
-      "hosted/cmd/cooperpear-hosted/main.go",
-      "hosted/test/add/main.go"
-    ],
-    "why": "Paths come from the command line of whoever runs the program."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G704",
-    "files": [
-      "hosted/web/billing.go"
-    ],
-    "why": "The host is always api.stripe.com. Subscription IDs are checked by a pattern before they go in the path."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G705",
-    "files": [
-      "hosted/vault/enrol.go"
-    ],
-    "why": "The reply is plain text, not HTML."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G114",
-    "files": [
-      "hosted/test/add/main.go"
-    ],
-    "why": "A test, on a private bridge."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G202",
-    "files": [
-      "hosted/web/store.go"
-    ],
-    "why": "The joined parts are constants and one of two fixed table names. Values are always parameters."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G710",
-    "files": [
-      "hosted/web/oauth.go",
-      "hosted/web/account.go"
-    ],
-    "why": "The first goes only to a client's own published address, and TestAccessRequestsAreChecked covers it. The second is the address Stripe gave us."
-  },
-  {
-    "tool": "gosec",
-    "rule": "G104",
-    "files": [
-      "hosted/cmd/cooperpear-hosted/main.go",
-      "hosted/vault/vault.go",
-      "hosted/web/store.go",
-      "hosted/web/vault.go"
-    ],
-    "why": "Close errors on files and connections that are being given up anyway."
-  },
-  {
-    "tool": "semgrep",
-    "rule": "go.lang.security.injection.open-redirect.open-redirect",
-    "files": [
-      "hosted/web/account.go",
-      "hosted/web/server.go"
-    ],
-    "why": "One is the address Stripe gave us. The other passes localPath, which TestLocalPath covers."
-  },
-  {
     "tool": "semgrep",
     "rule": "generic.html-templates.security.var-in-href.var-in-href",
     "files": [
@@ -315,6 +221,14 @@
       "internal/gateway/approvals/shell.html"
     ],
     "why": "The links are constants in the code, or end in a server's checked name. html/template also blocks javascript addresses."
+  },
+  {
+    "tool": "semgrep",
+    "rule": "generic.html-templates.security.var-in-script-tag.var-in-script-tag",
+    "files": [
+      "internal/gateway/approvals/page.html"
+    ],
+    "why": "It is copy.js, a file built into the program, with no data in it. The page policy allows only that file, by its hash. TestStylesAndScriptMatchPolicy checks the hash."
   },
   {
     "tool": "gosec",
@@ -347,5 +261,13 @@
       "internal/selfupdate/selfupdate.go"
     ],
     "why": "That copy has to be executable. Only root can reach it."
+  },
+  {
+    "tool": "gosec",
+    "rule": "G306",
+    "files": [
+      "internal/selfupdate/site.go"
+    ],
+    "why": "The new guard has to be executable. Its checksum is in a signed list, and only root can reach the folder."
   }
 ]

@@ -19,6 +19,14 @@ There is no signing key to steal. GitHub vouches for the release workflow, and S
 
 This shows the file came from our release workflow. It does not show that the code is free of flaws. Someone who takes over the GitHub account could change `install.sh` or sign a bad release.
 
+## The guard for the hosted version
+
+The hosted version's guard comes from `cooperpear.com/guard`, not from GitHub. It is built from the same code, with that address built in, and gets its updates there. So the two builds of one version have different checksums.
+
+A list there names the newest version and its checksums. A key kept outside Cloudflare signs the list, and `release/guard-keys.txt` holds the public halves of that key and a spare. An installed guard refuses an update unless one of them signed the list. This protects updates. It does not protect a first install, which trusts the site.
+
+A guard you install from GitHub never looks there.
+
 ## Check one by hand
 
 With [cosign](https://github.com/sigstore/cosign) 3.1.3 or newer:

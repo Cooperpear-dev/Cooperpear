@@ -54,19 +54,22 @@ The brown pear is the guard. Use the two together only to explain the gateway an
 
 | File in `art/` | Use |
 | --- | --- |
-| `scene-home.webp` | Home page. The left side is empty for the headline |
+| `scene-home.webp` | The left side is empty for a headline |
+| `scene-yard.webp`, `scene-yard-close.webp` | Top of the home page, and a closer crop for phones |
+| `people-*.webp` | Home page, who it's for |
+| `scene-night.webp` | End of the home page. The only scene on Ink |
 | `scene-pair.webp` | How it works |
 | `scene-blocked.webp` | Security page |
 | `scene-lost.webp` | 404 page |
 | `objects.webp` | Style reference for anything Cooper holds |
 
-The backgrounds are exactly Frost, so scenes blend into a frost page. `social/share.png` is the sharing image, 1200 by 630. Its source is `social/share.html`.
+The backgrounds are exactly Frost, or Ink for the night scene, so scenes blend into the page. `social/share.png` is the sharing image, 1200 by 630. Its source is `social/share.html`.
 
 The artwork was generated with AI in Higgsfield. The logo was not.
 
 ## Do
 
-- Put scenes on Frost.
+- Put scenes on Frost, except the night scene.
 - Keep Cooper calm, even when something is on fire.
 - Resize artwork for the page. Serve AVIF or WebP.
 

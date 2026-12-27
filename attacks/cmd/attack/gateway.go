@@ -158,7 +158,11 @@ func (t *T) tool(name string, args any) toolReply {
 }
 
 func (t *T) toolRaw(body string) toolReply {
-	r := t.post("/mcp", body, nil, t.goodToken())
+	return t.toolWith(body, nil)
+}
+
+func (t *T) toolWith(body string, headers map[string]string) toolReply {
+	r := t.post("/mcp", body, headers, t.goodToken())
 	out := toolReply{http: r.status, raw: r.body}
 	var m struct {
 		Error  *struct{ Message string }

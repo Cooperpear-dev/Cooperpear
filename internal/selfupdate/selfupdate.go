@@ -48,6 +48,8 @@ type updater struct {
 	script string
 	env    []string
 	now    time.Time
+	// site is set in a guard that came from our own site.
+	site *site
 }
 
 // Run updates this machine, or says that there is nothing to do.
@@ -57,6 +59,9 @@ func Run(o Options, in io.Reader, out io.Writer) error {
 	}
 	u := &updater{Options: o, dir: StateDir, script: cooperpear.InstallScript, now: time.Now(),
 		env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}}
+	if siteURL != "" {
+		u.site = &site{url: siteURL, keys: siteKeys}
+	}
 	// A server that only reaches the internet through a proxy needs these.
 	for _, name := range []string{"https_proxy", "HTTPS_PROXY", "no_proxy", "NO_PROXY"} {
 		if v := os.Getenv(name); v != "" {
@@ -82,7 +87,7 @@ func (u *updater) run(in io.Reader, out io.Writer) error {
 		_ = os.Remove(u.dir) // Only works if it is empty.
 	}()
 
-	found, err := u.sh(work, io.Discard, "latest")
+	found, err := u.latest(work, out)
 	if err != nil {
 		return err
 	}
@@ -105,7 +110,7 @@ func (u *updater) run(in io.Reader, out io.Writer) error {
 			return nil
 		}
 	}
-	if _, err := u.sh(work, out, u.Part, latest.String()); err != nil {
+	if err := u.fetch(work, out, latest.String()); err != nil {
 		return err
 	}
 	fresh := filepath.Join(work, "cooperpear-"+u.Part)
@@ -119,6 +124,21 @@ func (u *updater) run(in io.Reader, out io.Writer) error {
 		return fmt.Errorf("%s does not accept the settings here, so nothing was changed: %s", latest, bytes.TrimSpace(said))
 	}
 	return u.install(work, fresh, in, out)
+}
+
+func (u *updater) latest(work string, out io.Writer) (string, error) {
+	if u.site != nil {
+		return u.site.latest(u, work, out)
+	}
+	return u.sh(work, io.Discard, "latest")
+}
+
+func (u *updater) fetch(work string, out io.Writer, latest string) error {
+	if u.site != nil {
+		return u.site.fetch(u, work, out)
+	}
+	_, err := u.sh(work, out, u.Part, latest)
+	return err
 }
 
 func (u *updater) install(work, fresh string, in io.Reader, out io.Writer) error {

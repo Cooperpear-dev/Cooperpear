@@ -79,11 +79,14 @@ want "an action nobody allowed is refused" '"op":"run_action","action":"publish"
 out=$(echo yes | add -sudo -- /opt/publish 'a  b' '$(id)') && pass "allow an action" || fail "allow an action" "$out"
 want "the new action works at once, as root, with its arguments untouched" '"op":"run_action","action":"publish"' '.run.output == "published by root with 2 arguments: a  b\n"'
 out=$(add -yes -sudo -- /opt/publish 'a  b' '$(id)'); grep -q 'Nothing to change' <<<"$out" && pass "the same action again changes nothing" || fail "the same action again changes nothing" "$out"
+out=$(add -yes -sudo -always-ask -- /opt/publish 'a  b' '$(id)') && grep -q '"always_ask": true' /etc/cooperpear/guard.json && pass "mark the action to always ask" || fail "mark the action to always ask" "$out"
+want "a marked action is refused without an approval" '"op":"run_action","action":"publish"' '.error.code == "denied"'
 refuse() {
   local what=$1 before; shift
   before=$(sha256sum /etc/cooperpear/guard.json)
   cooperpear-guard allow -yes "$@" >/dev/null 2>&1 && fail "refuse $what" "" || { [ "$before" = "$(sha256sum /etc/cooperpear/guard.json)" ] && pass "refuse $what" || fail "refuse $what" "the policy changed"; }
 }
+refuse "taking the mark off" -action publish -title "Put it live" -sudo -- /opt/publish "a  b" '$(id)'
 refuse "another action with the same name" -action publish -title T -- /bin/true
 refuse "a program others can change" -action loose -title T -- /srv/more/loose
 refuse "a program that is not there" -action none -title T -- /usr/local/bin/none
@@ -195,6 +198,11 @@ systemctl show "user-$(id -u cooperpear).slice" -p TasksMax | grep -q '=1024$' &
 cp /usr/local/bin/cooperpear-guard /root/newer && echo >> /root/newer
 out=$(/root/newer install -yes 2>&1); grep -q '1. Replace /usr/local/bin/cooperpear-guard' <<<"$out" && ! grep -q ' 2\. ' <<<"$out" && pass "an upgrade changes only the program" || fail "an upgrade changes only the program" "$out"
 want "the upgrade kept the policy" '"op":"info"' '.info.mode == "shell"'
+# A program built on Windows once wrote its files with CRLF line endings.
+files=(/etc/ssh/sshd_config.d/10-cooperpear.conf /etc/systemd/system/cooperpear-audit.socket /etc/systemd/system/cooperpear-audit@.service "/etc/systemd/system/user-$(id -u cooperpear).slice.d/50-cooperpear.conf")
+sed -i 's/$/\r/' "${files[@]}" || fail "find the installed files" "${files[*]}"
+out=$(cooperpear-guard install -yes 2>&1); grep -q $'\r' "${files[@]}" && fail "an install repairs CRLF line endings" "$out" || pass "an install repairs CRLF line endings"
+want "it still answers after that" '"op":"info"' '.info.mode == "shell"'
 ask "$(cmd 'sleep 97535' | sed 's/run_command/start_job/')" >/dev/null
 out=$(cooperpear-guard uninstall -yes 2>&1) || fail "uninstall" "$out"
 grep -qF '"/var/tmp/x\x1b]0;t\a\nAll clean"' <<<"$out" && ! grep -q $'\033' <<<"$out" && pass "uninstall quotes hostile file names" || fail "uninstall quotes hostile file names" "$(tail -5 <<<"$out" | cat -v)"

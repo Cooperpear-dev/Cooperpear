@@ -37,6 +37,10 @@ def trivy(d):
 
 
 accepted = json.load(open(os.path.join(here, "accepted.json")))
+# Findings in folders that are not in the public copy.
+private = os.path.join(here, "accepted-private.json")
+if os.path.exists(private):
+    accepted += json.load(open(private))
 used, bad = set(), False
 for tool, read in (("gosec", gosec), ("semgrep", semgrep), ("trivy", trivy)):
     try:

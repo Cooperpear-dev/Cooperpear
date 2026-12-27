@@ -76,11 +76,21 @@ type Choice struct {
 	Level   Level  `json:"level"`
 	// Ask means each change waits for a person to approve it.
 	Ask bool `json:"ask"`
+	// Quiet names the actions that run without asking, while Ask is on for the
+	// rest. It never covers a free command.
+	Quiet []string `json:"quiet,omitempty"`
+	// Chat names the actions that the owner can also allow on a card in the
+	// chat. That is weaker than the approval page: a program that holds the
+	// agent's token can answer the card itself. It never covers a free command.
+	Chat []string `json:"chat,omitempty"`
 	// Until ends a level given for a limited time. After is the level that
 	// follows. Both are set, or neither.
 	Until *time.Time `json:"until,omitempty"`
 	After Level      `json:"after,omitempty"`
 }
+
+// MaxQuiet is the most actions on one server in each of those lists.
+const MaxQuiet = 50
 
 // Default applies until the owner chooses. The server's own policy is then the
 // limit, and each change needs approval.
@@ -89,7 +99,13 @@ func Default(server, hostKey string) Choice {
 }
 
 func (c Choice) valid() bool {
-	return c.Level.Valid() && (c.Until == nil) == (c.After == "") && (c.After == "" || c.After.Valid())
+	return ValidNames(c.Quiet) && ValidNames(c.Chat) &&
+		c.Level.Valid() && (c.Until == nil) == (c.After == "") && (c.After == "" || c.After.Valid())
+}
+
+// ValidNames reports whether list can be Quiet or Chat.
+func ValidNames(list []string) bool {
+	return len(list) <= MaxQuiet && !slices.ContainsFunc(list, func(n string) bool { return !protocol.ValidName(n) })
 }
 
 const maxFileBytes = 1 << 20
@@ -148,7 +164,7 @@ func (f *File) For(server, hostKey string) (Choice, error) {
 		}
 		if c.HostKey != hostKey {
 			// Another machine may have taken the name. Keep the limit, and ask.
-			c.HostKey, c.Ask = hostKey, true
+			c.HostKey, c.Ask, c.Quiet, c.Chat = hostKey, true, nil, nil
 		}
 		if c.Until != nil && !time.Now().Before(*c.Until) {
 			c.Level, c.Until, c.After = c.After, nil, ""

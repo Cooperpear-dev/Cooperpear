@@ -1,6 +1,6 @@
 # Reporting a vulnerability
 
-Report it privately: open the **Security** tab of this repository and choose **Report a vulnerability**. Only the maintainers see it. Please don't open a public issue or pull request.
+Report it privately: open the **Security** tab of this repository and choose **Report a vulnerability**. Only the maintainers see it. If you can't use GitHub, write to the email address in our [legal notice](https://cooperpear.com/legal/). Please don't open a public issue or pull request.
 
 Say what an attacker needs, what they get and how to reproduce it. Remove real keys, hostnames and addresses first.
 

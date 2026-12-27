@@ -65,7 +65,7 @@ func TestSettingsPageShowsUpdates(t *testing.T) {
 	r := newApprovalRig(t)
 	r.g.Updates = &updates.Checker{Gateway: "v0.2.0"}
 	code, page := r.visit(t, tokenFor(t, pageAud, email), "/servers", "", nil)
-	if code != 200 || !strings.Contains(page, "v0.2.0, now on v0.1.0") || !strings.Contains(page, "<code>sudo cooperpear-guard update</code>") {
+	if code != 200 || !strings.Contains(page, "v0.2.0, now on v0.1.0") || !strings.Contains(page, "<pre>sudo cooperpear-guard update</pre>") {
 		t.Errorf("%d %s", code, page)
 	}
 }

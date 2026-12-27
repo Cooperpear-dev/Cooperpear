@@ -73,6 +73,12 @@ check "the service runs with the heartbeat on" systemctl is-active cooperpear-ga
 check "the settings with a heartbeat pass their own check" cooperpear-gateway check
 out=$(cooperpear-gateway install -yes 2>&1); grep -q 'Nothing to change' <<<"$out" && pass "an install after that changes nothing" || fail "an install after that changes nothing" "$out"
 
+# A program built on Windows once wrote its files with CRLF line endings.
+files=(/etc/systemd/system/cooperpear-gateway.service /etc/logrotate.d/cooperpear-gateway)
+sed -i 's/$/\r/' "${files[@]}"
+cooperpear-gateway install -yes >/dev/null 2>&1; grep -q $'\r' "${files[@]}" && fail "an install repairs CRLF line endings" "$(grep -lr $'\r' "${files[@]}")" || pass "an install repairs CRLF line endings"
+check "the service runs after that" systemctl is-active cooperpear-gateway
+
 out=$(printf 'not-a-token\nyes\n' | cooperpear-gateway install -session-url https://api.anthropic.com/v1/claude_code/routines/trig_01Example/fire 2>&1) && fail "a wrong session token is refused" "$out" || pass "a wrong session token is refused"
 systemctl reset-failed cooperpear-gateway
 out=$(printf 'sk-ant-oat01-%s\nyes\n' "$token" | cooperpear-gateway install -session-url https://api.anthropic.com/v1/claude_code/routines/trig_01Example/fire 2>&1) && ! grep -q "$token" <<<"$out" && pass "sessions can be turned on, and the token is not shown" || fail "sessions can be turned on, and the token is not shown" "$(tail -n 3 <<<"$out"; journalctl -u cooperpear-gateway -n 4 --no-pager)"

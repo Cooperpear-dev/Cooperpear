@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -37,14 +38,19 @@ const (
 	CodeUnreachable    = "unreachable"
 	CodeHostKeyChanged = "host_key_changed"
 	CodeSignIn         = "ssh_sign_in_failed"
+	CodeNoCertificate  = "no_certificate"
 	CodeNoReply        = "no_reply"
 	CodeBadReply       = "bad_reply"
 )
 
 // Dialer opens connections to targets.
 type Dialer struct {
-	User    string
-	Signer  ssh.Signer
+	User string
+	// Signer is the gateway's own key. The hosted version sets Certify instead.
+	Signer ssh.Signer
+	// Certify returns a key with a short certificate, for the customer that ctx
+	// is about. It is asked only after the server's host key was checked.
+	Certify func(ctx context.Context) (ssh.Signer, error)
 	Connect func(ctx context.Context, address string, port int) (net.Conn, error)
 	// OwnKey reports whether a host key is the gateway's own.
 	OwnKey func(ssh.PublicKey) bool
@@ -84,11 +90,22 @@ func (d *Dialer) Dial(ctx context.Context, s *targets.Server) (*Conn, error) {
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { raw.Close() })
-	var changed *Error
+	var changed, refused *Error
 	trusted := false
+	auth := ssh.PublicKeys(d.Signer)
+	if d.Certify != nil {
+		auth = ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			signer, err := d.Certify(ctx)
+			if err != nil {
+				refused = &Error{Code: CodeNoCertificate, Public: "CooperPear could not get its short pass for this server, so nothing was run. Try again in a minute", Detail: err.Error()}
+				return nil, err
+			}
+			return []ssh.Signer{signer}, nil
+		})
+	}
 	config := &ssh.ClientConfig{
 		User: d.User,
-		Auth: []ssh.AuthMethod{ssh.PublicKeys(d.Signer)},
+		Auth: []ssh.AuthMethod{auth},
 		// Checked again if the server asks for new session keys.
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			if !bytes.Equal(key.Marshal(), pinned.Marshal()) {
@@ -109,6 +126,8 @@ func (d *Dialer) Dial(ctx context.Context, s *targets.Server) (*Conn, error) {
 		switch {
 		case changed != nil:
 			return nil, changed
+		case refused != nil:
+			return nil, refused
 		case errors.As(err, &negotiation):
 			// The pinned key type is gone, so the key can't be the pinned one.
 			return nil, keyChanged(fmt.Sprintf("pinned %s, but the server and gateway could not agree: %v", s.Fingerprint(), err))
@@ -204,8 +223,12 @@ func parseReply(data []byte, r *protocol.Request) (*protocol.Reply, error) {
 	if err := protocol.StrictUnmarshal(data, &reply); err != nil {
 		return bad("reply is not valid JSON for this protocol")
 	}
-	if reply.V != protocol.Version {
+	// An older guard refuses a newer request in version 1.
+	if reply.V != r.V && !(reply.V == protocol.Version && reply.Error != nil) {
 		return bad("wrong protocol version")
+	}
+	if reply.V == protocol.Version && reply.Info != nil && slices.ContainsFunc(reply.Info.Actions, func(a protocol.Action) bool { return a.AlwaysAsk }) {
+		return bad("a field from a newer version")
 	}
 	if reply.ID != r.ID && !(reply.ID == "" && reply.Error != nil) {
 		return bad("reply is for another request")

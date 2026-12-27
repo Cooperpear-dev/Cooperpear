@@ -5,7 +5,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 
 	"cooperpear/internal/gateway/approvals"
@@ -68,14 +67,20 @@ func (g *Gateway) permits(s *targets.Server, r protocol.Request) (settings.Choic
 // needsApproval names what is exempt. Anything new needs approval until it is
 // added here.
 func (g *Gateway) needsApproval(c call, choice settings.Choice) bool {
-	if g.Approvals == nil || c.request == nil || !choice.Ask {
+	if g.Approvals == nil || c.request == nil {
+		return false
+	}
+	if it, ok := g.Approvals.Store.Get(c.approval); ok && it.AlwaysAsk {
+		return true
+	}
+	if !choice.Ask {
 		return false
 	}
 	switch c.request.Op {
 	case protocol.OpInfo, protocol.OpStatus, protocol.OpReadLogs, protocol.OpReadFile, protocol.OpJobStatus, protocol.OpJobOutput:
 		return false
 	case protocol.OpRunAction, protocol.OpStartJob:
-		if c.request.Command == "" && slices.Contains(g.Approvals.Without, c.server+"/"+c.request.Action) {
+		if c.request.Command == "" && (slices.Contains(choice.Quiet, c.request.Action) || slices.Contains(g.Approvals.Without, c.server+"/"+c.request.Action)) {
 			return false
 		}
 	}
@@ -84,7 +89,7 @@ func (g *Gateway) needsApproval(c call, choice settings.Choice) bool {
 
 // approve spends an approval, or asks for one. It returns who approved it.
 // Every other outcome is an error, so the call can't go on.
-func (g *Gateway) approve(ctx context.Context, c call, s *targets.Server, entry *audit.Entry) (string, error) {
+func (g *Gateway) approve(ctx context.Context, c call, choice settings.Choice, s *targets.Server, entry *audit.Entry) (string, error) {
 	r := c.request
 	exact := approvals.Request{
 		Email: c.email, Tool: c.tool, Server: s.Name, Address: s.Address, Port: s.Port, HostKey: s.HostKey,
@@ -102,26 +107,32 @@ func (g *Gateway) approve(ctx context.Context, c call, s *targets.Server, entry 
 		return refuse(err)
 	}
 	if c.approval != "" {
+		if err := g.allowInChat(c, choice, exact); err != nil {
+			return refuse(err)
+		}
 		by, err := g.Approvals.Store.Use(c.approval, exact)
 		if err != nil {
 			again := "Call the tool again without approval to ask again"
 			if errors.Is(err, approvals.ErrWaiting) {
-				again = "Ask the user to open " + g.link(c.approval)
+				again = g.howToWait(c.tool, c.approval)
 			}
 			if errors.Is(err, approvals.ErrRefused) {
 				again = "Do not ask again unless the user tells you to"
 			}
 			return refuse(&refusal{"not_approved", err.Error() + ", so nothing was run. " + again})
 		}
+		if it, ok := g.Approvals.Store.Get(c.approval); ok && it.AlwaysAsk {
+			r.V, r.Approved = protocol.VersionApprovals, true
+		}
 		return by, nil
 	}
 
 	// Ask the server first, so nobody is asked to approve what it would refuse.
-	title, err := g.wouldAllow(ctx, *r, s)
+	action, err := g.wouldAllow(ctx, *r, s)
 	if err != nil {
 		return refuse(err)
 	}
-	item, err := g.Approvals.Store.Ask(exact, title)
+	item, err := g.Approvals.Store.Ask(exact, action.Title, action.AlwaysAsk)
 	if err != nil {
 		return refuse(&refusal{"too_many_waiting", err.Error() + ". Ask the user to answer them at https://" + g.Approvals.PublicHost + "/"})
 	}
@@ -131,10 +142,19 @@ func (g *Gateway) approve(ctx context.Context, c call, s *targets.Server, entry 
 		g.Log.Error("audit log failed, request refused", "error", err)
 		return "", errAudit
 	}
-	return "", &refusal{"needs_approval", fmt.Sprintf(
-		"the user must approve this first. Nothing has run. Ask them to open %s and decide. "+
-			"Once they say it is approved, call %s again with exactly the same arguments and approval set to %s. The request expires at %s UTC",
-		g.link(item.ID), c.tool, item.ID, item.Expires.UTC().Format("15:04"))}
+	return "", g.ask(c, choice, item)
+}
+
+// alwaysAsks reports whether the server refused an action because it runs it
+// only with an approval. The owner may have let it run without one here, or
+// turned asking off.
+func (g *Gateway) alwaysAsks(ctx context.Context, c call, s *targets.Server, err error) bool {
+	var refused *protocol.Error
+	if g.Approvals == nil || c.request == nil || c.request.Action == "" || !errors.As(err, &refused) || refused.Code != protocol.CodeDenied {
+		return false
+	}
+	action, err := g.wouldAllow(ctx, *c.request, s)
+	return err == nil && action.AlwaysAsk
 }
 
 func (g *Gateway) link(id string) string {
@@ -142,33 +162,33 @@ func (g *Gateway) link(id string) string {
 }
 
 // wouldAllow checks a request against what the server says its policy allows.
-// It returns the server's title for a named action. The guard still makes the
+// It returns what the server says about a named action. The guard still makes the
 // real decision when the request runs.
-func (g *Gateway) wouldAllow(ctx context.Context, r protocol.Request, s *targets.Server) (string, error) {
+func (g *Gateway) wouldAllow(ctx context.Context, r protocol.Request, s *targets.Server) (none protocol.Action, err error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	ctx, stop := g.watch(ctx, s, &r)
 	defer stop()
 	reply, err := g.send(ctx, s, protocol.Request{V: r.V, ID: r.ID, Actor: r.Actor, Op: protocol.OpInfo})
 	if errors.Is(context.Cause(ctx), errStopped) {
-		return "", errStopped
+		return none, errStopped
 	}
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	if r.Command != "" {
 		if reply.Info.Mode != "shell" {
-			return "", &refusal{"denied", "free commands are not turned on for this server"}
+			return none, &refusal{"denied", "free commands are not turned on for this server"}
 		}
-		return "", nil
+		return none, nil
 	}
 	for _, a := range reply.Info.Actions {
 		if a.Name == r.Action {
 			if a.JobOnly && r.Op == protocol.OpRunAction {
-				return "", &refusal{"denied", "this action can take a long time, use start_job"}
+				return none, &refusal{"denied", "this action can take a long time, use start_job"}
 			}
-			return a.Title, nil
+			return a, nil
 		}
 	}
-	return "", &refusal{"denied", "this server's policy has no such action. Use server_status to see the names"}
+	return none, &refusal{"denied", "this server's policy has no such action. Use server_status to see the names"}
 }

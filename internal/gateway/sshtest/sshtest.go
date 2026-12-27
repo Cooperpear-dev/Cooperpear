@@ -32,9 +32,12 @@ func Signer(t *testing.T) ssh.Signer {
 // Target is an SSH server that answers each request with handle.
 type Target struct {
 	HostKey ssh.Signer
-	Client  ssh.PublicKey
-	Handle  func(req []byte, ch ssh.Channel)
-	Command chan string
+	// Client is the key it lets in. With a Principal, it is an authority whose
+	// certificates for that name are let in, and nothing else.
+	Client    ssh.PublicKey
+	Principal string
+	Handle    func(req []byte, ch ssh.Channel)
+	Command   chan string
 }
 
 // Connect listens for one connection and returns the other end of it.
@@ -52,6 +55,13 @@ func (f *Target) Connect(context.Context, string, int) (net.Conn, error) {
 		}
 		defer c.Close()
 		config := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if f.Principal != "" {
+				cert, ok := k.(*ssh.Certificate)
+				if !ok || cert.CertType != ssh.UserCert || len(cert.ValidPrincipals) == 0 || string(cert.SignatureKey.Marshal()) != string(f.Client.Marshal()) {
+					return nil, errors.New("no")
+				}
+				return nil, (&ssh.CertChecker{}).CheckCert(f.Principal, cert)
+			}
 			if string(k.Marshal()) != string(f.Client.Marshal()) {
 				return nil, errors.New("no")
 			}

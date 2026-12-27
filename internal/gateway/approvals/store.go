@@ -20,9 +20,12 @@ import (
 
 const (
 	// waitFor is how long a request waits for an answer.
-	waitFor = 10 * time.Minute
+	waitFor = time.Hour
 	// useWithin is how long an approval lasts once given.
 	useWithin = 5 * time.Minute
+	// keepFor is longer than both together, so an approval given in the last
+	// minute can still be used.
+	keepFor = 2 * time.Hour
 	// maxWaiting stops a flood of requests burying the real one.
 	maxWaiting = 10
 	maxKept    = 100
@@ -57,11 +60,13 @@ type Item struct {
 	ID      string
 	Request Request
 	// Title is how the server describes a named action. It is untrusted.
-	Title   string
-	State   State
-	By      string
-	Created time.Time
-	Expires time.Time
+	Title string
+	// AlwaysAsk is set when the server runs the action only with an approval.
+	AlwaysAsk bool
+	State     State
+	By        string
+	Created   time.Time
+	Expires   time.Time
 }
 
 // Errors from the store.
@@ -94,7 +99,7 @@ func (s *Store) tidy() {
 		if (it.State == Waiting || it.State == Approved) && !now.Before(it.Expires) {
 			it.State = Expired
 		}
-		if now.Sub(it.Created) > time.Hour {
+		if now.Sub(it.Created) > keepFor {
 			delete(s.items, id)
 		}
 	}
@@ -120,7 +125,7 @@ func (s *Store) sorted() []*Item {
 
 // Ask adds a request. Asking again for one that is still waiting returns the
 // same item, so repeats do not pile up.
-func (s *Store) Ask(r Request, title string) (Item, error) {
+func (s *Store) Ask(r Request, title string, alwaysAsk bool) (Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tidy()
@@ -129,7 +134,7 @@ func (s *Store) Ask(r Request, title string) (Item, error) {
 		if it.State != Waiting {
 			continue
 		}
-		if it.Request == r {
+		if it.Request == r && it.AlwaysAsk == alwaysAsk {
 			return *it, nil
 		}
 		waiting++
@@ -138,7 +143,7 @@ func (s *Store) Ask(r Request, title string) (Item, error) {
 		return Item{}, ErrTooMany
 	}
 	now := s.now()
-	it := &Item{ID: rand.Text(), Request: r, Title: title, State: Waiting, Created: now, Expires: now.Add(waitFor)}
+	it := &Item{ID: rand.Text(), Request: r, Title: title, AlwaysAsk: alwaysAsk, State: Waiting, Created: now, Expires: now.Add(waitFor)}
 	s.items[it.ID] = it
 	return *it, nil
 }
@@ -220,4 +225,18 @@ func (s *Store) List() []Item {
 		out = append(out, *it)
 	}
 	return out
+}
+
+// Approved finds an approval that was given and not used yet, for a request
+// that same accepts. It returns an empty ID if there is none.
+func (s *Store) Approved(same func(Request) bool) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tidy()
+	for _, it := range s.items {
+		if it.State == Approved && same(it.Request) {
+			return it.ID
+		}
+	}
+	return ""
 }

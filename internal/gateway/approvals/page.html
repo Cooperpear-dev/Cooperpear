@@ -10,7 +10,7 @@
 <body class="app">
 {{define "text"}}{{range plain .}}{{if .Odd}}<span class="odd">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 {{define "what"}}{{if .Request.Command}}{{if eq .Request.Op "start_job"}}Start a job{{else}}Run a command{{end}}{{else}}{{if eq .Request.Op "start_job"}}Start {{.Request.Action}} as a job{{else}}Run {{.Request.Action}}{{end}}{{end}} on {{.Request.Server}}{{end}}
-{{define "update"}}<p class="update{{if .Urgent}} urgent{{end}}">{{.Text}}{{if .Command}}<br><code>{{.Command}}</code>{{end}}</p>{{end}}
+{{define "update"}}<div class="update{{if .Urgent}} urgent{{end}}"><p>{{.Text}}</p>{{if .Command}}{{template "copy" .Command}}{{end}}</div>{{end}}
 {{define "state"}}<span class="tag state {{.}}">{{.}}</span>{{end}}
 {{define "answers"}}{{if .Limit}}<span class="tag dot on">Connected</span>{{else}}<span class="tag dot">No answer</span>{{end}}{{end}}
 {{template "side" .Shell}}
@@ -20,68 +20,96 @@
 {{if .Message}}<p class="card message" role="status">{{.Message}}</p>{{end}}
 {{with .Update}}{{template "update" .}}{{end}}
 {{if .Servers}}<ul class="card list">{{range .Servers}}<li><a href="/servers/{{.Name}}"><span class="tile">{{template "icon" "server"}}</span><span class="row"><span class="grow"><b>{{.Name}}</b><br>{{template "answers" .}}</span><span class="tags">{{if .Until}}<span class="tag off">Until {{.Until}} UTC</span>{{end}}{{if .Quiet}}<span class="tag off">Doesn't ask first</span>{{end}}<span class="tag {{.Now.Value}}">{{.Now.Name}}</span></span></span>{{template "icon" "next"}}</a>{{with .Update}}{{template "update" .}}{{end}}</li>{{end}}</ul>
-<p class="soft">Open a server to choose what Claude can do on it.</p>
+<p class="soft">Open a server to choose what your AI agent can do on it.</p>
 {{else if not .Message}}<div class="card empty"><img src="/assets/cooper.webp" alt="" width="400" height="455"><div><h2>There are no servers yet</h2>
-{{if .Shell.AddServer}}<p>It takes one command on the server.</p><a class="button go" href="{{.Shell.AddServer}}">Add a server</a>{{else}}<p>On the gateway, run <code>sudo cooperpear-gateway server invite</code></p>{{end}}</div></div>{{end}}
+{{if .Shell.AddServer}}<p>It takes one command on the server.</p><a class="button go" href="{{.Shell.AddServer}}">Add a server</a>{{else}}<p>On the gateway, run:</p>{{template "copy" "sudo cooperpear-gateway server invite"}}{{end}}</div></div>{{end}}
 {{else if .Server}}
 {{with .Server}}
-<a class="back" href="/servers">&larr; All servers</a>
+{{template "back" back "/servers" "All servers"}}
 <div class="top"><h1>{{.Name}}</h1>{{template "answers" .}}</div>
 {{if $.Message}}<p class="card message" role="status">{{$.Message}}</p>{{end}}
 {{with .Update}}{{template "update" .}}{{end}}
 <div class="cols">
 <form class="card" method="post" action="/servers/{{.Name}}">
 <fieldset>
-<legend>What Claude can do</legend>
+<legend>What AI agents can do here</legend>
 {{range .Levels}}<label class="pick{{if .Blocked}} blocked{{end}}">
 {{- if .Blocked}}<input type="radio" name="level" value="{{.Value}}" disabled>
 {{- else if .Chosen}}<input type="radio" name="level" value="{{.Value}}" checked>
 {{- else}}<input type="radio" name="level" value="{{.Value}}">{{end -}}
 <span><b>{{.Name}}</b><br><span class="soft">{{.About}}</span></span></label>
-{{end}}{{if .Raise}}<p class="soft">The greyed out choices are above the limit set on this server. To raise it, sign in to the server and run <code>sudo cooperpear-guard limit {{.Raise}}</code></p>{{end}}
+{{end}}{{if .Raise}}<p class="soft">The greyed out choices are above the limit set on this server. To raise it, sign in to the server and run:</p>{{template "copy" (printf "sudo cooperpear-guard limit %s" .Raise)}}{{end}}
 </fieldset>
 {{if .Until}}<p class="soft">This level ends at {{.Until}} UTC. After that it is {{.After}}. Saving here makes your choice permanent.</p>{{end}}
 <fieldset>
 <legend>Approvals</legend>
-<label class="pick">{{if .Ask}}<input type="checkbox" name="ask" value="yes" checked>{{else}}<input type="checkbox" name="ask" value="yes">{{end}}<span><b>Ask me before each change</b><br><span class="soft">Claude sends you a link to approve. Reading never asks.</span></span></label>
+<label class="pick">{{if .Ask}}<input type="checkbox" name="ask" value="yes" checked>{{else}}<input type="checkbox" name="ask" value="yes">{{end}}<span><b>Ask me before each change</b><br><span class="soft">Your AI agent sends you a link to approve. Reading never asks.</span></span></label>
 </fieldset>
-{{if not .Limit}}<p class="soft">This server did not answer, so its own limit is not shown. The limit still applies.</p>{{end}}
+{{if .Actions}}<fieldset>
+<legend>Runs without asking</legend>
+<p class="soft">Tick what your AI agent may run at any time, such as a health check. Leave a deploy, or anything you can't undo, unticked.{{if not .Ask}} Asking is off for this server now, so everything runs without it, apart from actions that always ask.{{end}}</p>
+{{range .Actions}}<label class="pick">{{if .Always}}<input type="checkbox" disabled>{{else if .Quiet}}<input type="checkbox" name="quiet" value="{{.Name}}" checked>{{else}}<input type="checkbox" name="quiet" value="{{.Name}}">{{end}}<span><b>{{.Name}}</b>{{with .Title}}<br><span class="soft">{{template "text" .}}</span>{{end}}{{if .Always}}<br><span class="soft">Always asks. That is set on the server.</span>{{end}}</span></label>
+{{end}}</fieldset>
+{{if .CanChat}}<fieldset>
+<legend>Allow in the chat</legend>
+<p class="soft">Tick an action to answer it on a card in the chat, without opening this site. A script beside your AI agent can answer that card for you, so this is closer to <b>Runs without asking</b> than to an approval here. Tick only what you would be happy to let run by itself, such as a restart. Never a deploy.</p>
+{{range .Actions}}{{if not .Always}}<label class="pick">{{if .Chat}}<input type="checkbox" name="chat" value="{{.Name}}" checked>{{else}}<input type="checkbox" name="chat" value="{{.Name}}">{{end}}<span><b>{{.Name}}</b></span></label>
+{{end}}{{end}}</fieldset>
+{{end}}{{end}}{{if not .Limit}}<p class="soft">This server did not answer, so its own limit is not shown. The limit still applies.</p>{{end}}
 <button class="go">Save</button>
 </form>
-<div>{{if $.AddAction}}<div class="card"><h2>Actions</h2><p>An action is something Claude can run here, such as a deploy or a restart. You choose each one.</p><a class="button" href="{{$.AddAction}}">Add an action</a></div>{{end}}
+<div>{{if $.AddAction}}<div class="card"><h2>Actions</h2><p>An action is something your AI agent can run here, such as a deploy or a restart. You choose each one.</p><a class="button" href="{{$.AddAction}}">Add an action</a></div>{{end}}
 {{if $.RemoveServer}}<div class="card"><details class="bare"><summary>Remove this server</summary><p>CooperPear stops connecting to it at once. You can add it again later.</p>
 <form method="post" action="{{$.RemoveServer}}"><input type="hidden" name="name" value="{{.Name}}"><button class="stop">Remove {{.Name}}</button></form></details></div>{{end}}</div>
 </div>
 {{end}}
 {{else}}
 {{with .Access}}
-<a class="back" href="/">&larr; All requests</a>
-<div class="top"><h1>Claude wants more access to {{.Server}}</h1></div>
+{{template "back" back "/" "All requests"}}
+<div class="top"><h1>Your AI agent wants more access to {{.Server}}</h1></div>
 {{if $.Message}}<p class="card message" role="status">{{$.Message}}</p>{{end}}
 <div class="card narrow">
 <dl>
-<dt>Asked by</dt><dd>{{.Email}}, through Claude</dd>
-<dt>Access now</dt><dd>{{.NowName}}</dd>
-{{if .Level}}<dt>Wants</dt><dd><b>{{.WantName}}</b>. {{.WantAbout}}{{if .Asks}} Claude still asks you before each change.{{else}} <b>Claude won't ask you before each change</b>, because you turned that off for this server.{{end}}</dd>{{end}}
-{{if .Folders}}<dt>Read folders</dt><dd>{{range .Folders}}<code>{{.}}</code><br>{{end}}<span class="soft">Claude could read any file in them that the server's CooperPear user can read, apart from names that often hold secrets.</span></dd>{{end}}
+<dt>Asked by</dt><dd>{{.Email}}, through an AI agent</dd>
+<dt>{{if .Waiting}}Access now{{else}}Access before{{end}}</dt><dd>{{.NowName}}</dd>
+{{if .Level}}<dt>Wants</dt><dd><b>{{.WantName}}</b>. {{.WantAbout}}{{if .Asks}} Your AI agent still asks you before each change{{if .Quiet}}, apart from {{range $i, $n := .Quiet}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}{{end}}.{{else}} <b>Your AI agent won't ask you before each change</b>, because you turned that off for this server.{{end}}</dd>{{end}}
+{{if .Folders}}<dt>Read folders</dt><dd>{{range .Folders}}<code>{{.}}</code><br>{{end}}<span class="soft">Your AI agent could read any file in them that the server's CooperPear user can read, apart from names that often hold secrets.</span></dd>{{end}}
 {{if .Logs}}<dt>Read logs of</dt><dd>{{range .Logs}}<code>{{.}}</code><br>{{end}}</dd>{{end}}
 <dt>State</dt><dd>{{template "state" .State}}{{if .By}} by {{.By}}{{end}}</dd>
 {{if .Waiting}}<dt>Expires</dt><dd>{{.Expires.UTC.Format "15:04 on 2 January"}} UTC</dd>{{end}}
 </dl>
 </div>
 <div class="card narrow">
-<h2>Claude's reason</h2>
+<h2>The agent's reason</h2>
 <p>{{template "text" .Reason}}</p>
-<p class="soft">These are Claude's words. Text it read somewhere may have shaped this, so go by the list above.</p>
+<p class="soft">These are the agent's words. Text it read somewhere may have shaped this, so go by the list above.</p>
 </div>
-{{if or .Waiting (and .Level (eq .State "approved"))}}{{with .Commands}}
+{{if and .Given .Ready}}
 <div class="card narrow">
-<p>{{if $.Access.Buttons}}Part of this is past the limit set on the server, so after you approve, sign in to the server and run:{{else}}This is past the limit set on the server. To allow it, sign in to the server and run:{{end}}</p>
-{{range .}}<pre>{{.}}</pre>{{end}}
+<h2>This works now</h2>
+<p>The server allows it.{{if .Actions}} Your AI agent can run: {{range $i, $n := .Actions}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}.{{end}}</p>
+</div>
+{{end}}
+{{if and .Left (or .Waiting .Given)}}
+<div class="card narrow">
+{{if .Given}}<h2>{{if and .Asked (not .Raised)}}Not working yet{{else}}One step on the server{{end}}</h2>
+<p>{{if and .Asked (not .Raised)}}You approved this here, but the limit on the server is still <b>{{.LimitName}}</b>. {{else if not .Asked}}The server did not answer, so this page can't tell whether this was done. {{end}}{{if .Raised}}If you have not done it yet, sign{{else}}Sign{{end}} in to the server and run:</p>
+{{else}}<p>{{if .Buttons}}Your yes here is not enough by itself, because part of this is past the limit set on the server. After you approve, sign in to the server and run:{{else}}This is past the limit set on the server. To allow it, sign in to the server and run:{{end}}</p>{{end}}
+{{range .Left}}{{template "copy" .}}{{end}}
 <p class="soft">It shows each change and waits for your yes. The change on the server stays until you undo it there.</p>
 <p class="soft">If the server does not know the command, its CooperPear is older. Update it first, then run the command again.</p>
 </div>
-{{end}}{{end}}
+{{end}}
+{{if and (eq .Level "allowlist") (or .Waiting .Given) (not .Ready)}}
+<div class="card narrow">
+<h2>{{if .Empty}}Your AI agent has no actions to run here{{else}}Actions{{end}}</h2>
+<p>This level adds no actions by itself. {{if .Empty}}This server has none, so your AI agent could still run nothing.{{else if .Actions}}This server has: {{range $i, $n := .Actions}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}.{{end}}</p>
+{{if $.AddAction}}<p><a class="button" href="{{$.AddAction}}">Add an action</a></p>
+{{else}}<p>To add one, sign in to the server and run this with your own values:</p>
+{{template "copy" "sudo cooperpear-guard allow -action NAME -title 'TITLE' -- /full/path/to/program"}}
+<p class="soft">Put <code>-sudo</code> before the <code>--</code> if it must run as root.{{if .Left}} Run the command above first.{{end}}</p>{{end}}
+</div>
+{{end}}
 {{if .Waiting}}
 <form class="answer" method="post" action="/access/{{.ID}}">
 {{if .Buttons}}<button class="go" name="answer" value="always">Approve</button>
@@ -92,13 +120,13 @@
 {{end}}
 {{else}}
 {{with .Item}}
-<a class="back" href="/">&larr; All requests</a>
+{{template "back" back "/" "All requests"}}
 <div class="top"><h1>{{template "what" .}}</h1></div>
 {{if $.Message}}<p class="card message" role="status">{{$.Message}}</p>{{end}}
 <div class="card narrow">
 <dl>
 <dt>Server</dt><dd>{{.Request.Server}}</dd>
-<dt>Asked by</dt><dd>{{.Request.Email}}, through Claude</dd>
+<dt>Asked by</dt><dd>{{.Request.Email}}, through an AI agent</dd>
 {{if .Request.Action}}<dt>Action</dt><dd>{{.Request.Action}}</dd>
 <dt>Server's description</dt><dd>{{template "text" .Title}}</dd>{{end}}
 <dt>State</dt><dd>{{template "state" .State}}{{if .By}} by {{.By}}{{end}}</dd>
@@ -114,17 +142,29 @@
 <button class="go" name="answer" value="approve">Approve once</button>
 <button class="stop" name="answer" value="refuse">Refuse</button>
 </form>
+{{if .ForGood}}
+<form class="card narrow" method="post" action="/r/{{.ID}}">
+<h2>Or let it run without asking</h2>
+<p>From now on, your AI agent can run <b>{{.Request.Action}}</b> on {{.Request.Server}} at any time, without asking you. That suits a health check. Don't do this for a deploy, or anything you can't undo.</p>
+<p class="soft">To be asked again, open <a href="/servers/{{.Request.Server}}">{{.Request.Server}}</a> and untick it under Runs without asking.</p>
+<p>Type this word in the box:</p>
+{{template "copy" "approve"}}
+<label class="field">Your answer<input type="text" name="word" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="20" required></label>
+<button name="answer" value="always">Approve and don't ask again</button>
+</form>
+{{end}}
 {{end}}
 {{else}}
 <div class="top"><h1>Requests</h1></div>
 {{if .Message}}<p class="card message" role="status">{{.Message}}</p>{{end}}
 {{if or .Items .Wants}}<ul class="card list">{{range .Wants}}<li><a href="/access/{{.ID}}"><span class="row"><span class="grow"><b>More access to {{.Server}}</b><br><span class="soft">Asked at {{.Created.UTC.Format "15:04"}} UTC</span></span><span class="tags">{{template "state" .State}}</span></span>{{template "icon" "next"}}</a></li>{{end}}{{range .Items}}<li><a href="/r/{{.ID}}"><span class="row"><span class="grow"><b>{{template "what" .}}</b><br><span class="soft">Asked at {{.Created.UTC.Format "15:04"}} UTC</span></span><span class="tags">{{template "state" .State}}</span></span>{{template "icon" "next"}}</a></li>{{end}}</ul>
-{{else if .Message}}<p><a href="/">All requests</a></p>
-{{else}}<div class="card empty"><img src="/assets/cooper.webp" alt="" width="400" height="455"><div><h2>Nothing is waiting for you</h2><p>When Claude needs your yes, it shows up here.</p></div></div>{{end}}
+{{else if .Message}}<p><a class="button" href="/">All requests</a></p>
+{{else}}<div class="card empty"><img src="/assets/cooper.webp" alt="" width="400" height="455"><div><h2>Nothing is waiting for you</h2><p>When your AI agent needs your yes, it shows up here.</p></div></div>{{end}}
 {{end}}
 {{end}}
 {{end}}
-<p class="soft foot">{{if or .Item .Access}}Approve only what you asked Claude to do. {{end}}This page can't protect you if the gateway itself is hacked.</p>
+{{if or .Item .Access}}<p class="soft foot">Approve only what you asked your AI agent to do.</p>{{end}}
 </main>
+<script>{{script}}</script>
 </body>
 </html>

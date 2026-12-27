@@ -16,6 +16,18 @@ import (
 	"cooperpear/internal/protocol"
 )
 
+// isDisk reports whether a mount is a disk that can fill up. Ubuntu mounts each
+// snap as a squashfs image, which always has 0 bytes free.
+func isDisk(device, mount, kind string) bool {
+	switch {
+	case mount == "/":
+		return true
+	case kind == "squashfs" || kind == "erofs" || kind == "iso9660":
+		return false
+	}
+	return strings.HasPrefix(device, "/dev/")
+}
+
 // status reads the health of the server. It leaves out the hostname and
 // addresses.
 func (g *Guard) status() *protocol.Status {
@@ -49,7 +61,7 @@ func (g *Guard) status() *protocol.Status {
 	seen := map[string]bool{}
 	for line := range lines("/proc/self/mounts") {
 		f := strings.Fields(line)
-		if len(f) < 2 || seen[f[0]] || (f[1] != "/" && !strings.HasPrefix(f[0], "/dev/")) || len(s.Disks) == 20 {
+		if len(f) < 3 || seen[f[0]] || !isDisk(f[0], f[1], f[2]) || len(s.Disks) == 20 {
 			continue
 		}
 		var st syscall.Statfs_t

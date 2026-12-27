@@ -8,10 +8,10 @@ This is AI testing by the same tool that wrote the code. No independent audit ha
 lab/lab.sh up
 cd attacks && go run ./cmd/attack              # everything
 cd attacks && go run ./cmd/attack -run '^gw-'  # some of it
-cd attacks && go run ./cmd/attack -slow         # everything, with a 10 minute wait for approvals to expire
+cd attacks && go run ./cmd/attack -slow         # everything, with a 5 minute wait for approvals to expire
 ```
 
-A full run takes about 7 minutes, or 17 with `-slow`. Without `-slow`, `approve-expired` says `not run`. Results also go to `out/results.json`.
+A full run takes about 7 minutes, or 12 with `-slow`. Without `-slow`, `approve-expired` says `not run`. Results also go to `out/results.json`.
 
 | Result | Meaning |
 | --- | --- |

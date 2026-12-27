@@ -147,13 +147,24 @@ func newRig(t *testing.T, perMinute, concurrent int) *rig {
 // info replaces the usual reply to info in the approval tests.
 var info func(*protocol.Request) *protocol.Info
 
+// marked is an action that the server runs only with an approval.
+var marked string
+
 func answer(q *protocol.Request) string {
-	reply := protocol.Reply{V: 1, ID: q.ID}
+	reply := protocol.Reply{V: q.V, ID: q.ID}
+	if marked != "" && q.Action == marked && !q.Approved {
+		reply.Error = protocol.Errorf(protocol.CodeDenied, "this server runs this action only with an approval each time")
+		data, _ := json.Marshal(reply)
+		return string(data)
+	}
 	switch q.Op {
 	case protocol.OpInfo:
 		reply.Info = &protocol.Info{Mode: "allowlist", Logs: []string{"web"}}
 		if info != nil {
 			reply.Info = info(q)
+		}
+		for i, a := range reply.Info.Actions {
+			reply.Info.Actions[i].AlwaysAsk = q.V == 2 && a.Name == marked
 		}
 	case protocol.OpStatus:
 		reply.Status = &protocol.Status{OS: "Debian"}

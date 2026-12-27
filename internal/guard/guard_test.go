@@ -3,11 +3,13 @@
 package guard
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -410,6 +412,59 @@ func TestActions(t *testing.T) {
 	wantCode(t, ask(t, p, `"op":"run_action","action":"nope"`), protocol.CodeDenied)
 	wantCode(t, ask(t, p, `"op":"run_command","command":"id"`), protocol.CodeDenied)
 	wantCode(t, ask(t, p, `"op":"start_job","command":"id"`), protocol.CodeDenied)
+}
+
+// A marked action runs only when the gateway says the owner approved it.
+func TestAlwaysAsk(t *testing.T) {
+	p, top := newTest(t, `{"version":1,"mode":"allowlist","actions":[
+		{"name":"deploy","title":"Deploy","argv":["/bin/sh","-c","echo x >>TOP/data/ran"],"always_ask":true},
+		{"name":"health","title":"Health","argv":["/bin/true"]}]}`)
+	send := func(v, fields string) protocol.Reply {
+		t.Helper()
+		var out bytes.Buffer
+		Serve(p, strings.NewReader(`{"v":`+v+`,"id":"r1","actor":"user@example.com",`+fields+`}`), &out, protocol.SSHCommand)
+		var r protocol.Reply
+		if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		if strconv.Itoa(r.V) != v && r.Error == nil {
+			t.Errorf("answered version %s in %d", v, r.V)
+		}
+		if v == "1" && strings.Contains(out.String(), "always_ask") {
+			t.Errorf("version 1 has a new field: %s", out.String())
+		}
+		return r
+	}
+	if r := send("1", `"op":"info"`); r.Info == nil || len(r.Info.Actions) != 2 {
+		t.Errorf("%+v", r)
+	}
+	if r := send("2", `"op":"info"`); r.Info == nil || !r.Info.Actions[0].AlwaysAsk || r.Info.Actions[1].AlwaysAsk {
+		t.Errorf("%+v", r.Info)
+	}
+	for _, v := range []string{"1", "2"} {
+		wantCode(t, send(v, `"op":"run_action","action":"deploy"`), protocol.CodeDenied)
+		wantCode(t, send(v, `"op":"start_job","action":"deploy"`), protocol.CodeDenied)
+		if r := send(v, `"op":"run_action","action":"health"`); r.Error != nil {
+			t.Error(r.Error)
+		}
+	}
+	wantCode(t, send("1", `"op":"run_action","action":"deploy","approved":true`), protocol.CodeBadRequest)
+	if _, err := os.Stat(top + "/data/ran"); err == nil {
+		t.Fatal("it ran")
+	}
+	if r := send("2", `"op":"run_action","action":"deploy","approved":true`); r.Error != nil || r.Run.ExitCode != 0 {
+		t.Errorf("%+v", r)
+	}
+	r := send("2", `"op":"start_job","action":"deploy","approved":true`)
+	if r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	if j := waitJob(t, p, r.Job.ID); j.ExitCode == nil || *j.ExitCode != 0 {
+		t.Errorf("%+v", j)
+	}
+	if ran, _ := os.ReadFile(top + "/data/ran"); string(ran) != "x\nx\n" {
+		t.Errorf("%q", ran)
+	}
 }
 
 func TestActionLeavesNothingRunning(t *testing.T) {

@@ -158,7 +158,7 @@ func (o Options) approvals(c *config.Config, first bool, in *bufio.Reader, out i
 	}
 	var err error
 	if first && host == "" && audience == "" && !o.Yes {
-		host, err = ask("To set what Claude can do on a web page, and approve changes there, give a second hostname, such as approve.example.com. Leave it empty to go without")
+		host, err = ask("To set what AI agents can do on a web page, and approve changes there, give a second hostname, such as approve.example.com. Leave it empty to go without")
 		if err != nil {
 			return err
 		}
@@ -429,7 +429,7 @@ func Invite(out io.Writer) error {
   sudo ./cooperpear-guard install -from %s -key '%s'
 
 Check that %s is the address the server will see this gateway come from.
-It asks for the most Claude may ever do there. It then prints the command to run back here.
+It asks for the most AI agents may ever do there. It then prints the command to run back here.
 
 New gateways start locked. When you are ready: sudo cooperpear-gateway unlock
 `, ownAddress(), public, ownAddress())

@@ -15,7 +15,7 @@ import (
 const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 func TestKeyLine(t *testing.T) {
-	got, err := keyLine("192.0.2.10, 2001:db8::1", key+" root@gateway")
+	got, err := keyLine("192.0.2.10, 2001:db8::1", key+" root@gateway", "")
 	want := `restrict,from="192.0.2.10,2001:db8::1",command="/usr/local/bin/cooperpear-guard" ` + key + "\n"
 	if err != nil || got != want {
 		t.Fatalf("%q %v", got, err)
@@ -36,12 +36,41 @@ func TestKeyLine(t *testing.T) {
 		"damaged key":       {"192.0.2.1", key[:60]},
 		"option in the key": {"192.0.2.1", `command="/bin/sh" ` + key},
 	} {
-		if line, err := keyLine(c[0], c[1]); err == nil {
+		if line, err := keyLine(c[0], c[1], ""); err == nil {
 			t.Errorf("%s: accepted as %q", name, line)
 		}
 	}
-	if line, err := keyLine("192.0.2.1", key+"\nssh-ed25519 AAAA"); err != nil || strings.Count(line, "\n") != 1 {
+	if line, err := keyLine("192.0.2.1", key+"\nssh-ed25519 AAAA", ""); err != nil || strings.Count(line, "\n") != 1 {
 		t.Errorf("a second line got through: %q %v", line, err)
+	}
+}
+
+func TestAuthorityLine(t *testing.T) {
+	const account = "ABCDEFGHIJKLMNOPQRSTUVWXY2"
+	want := `restrict,from="192.0.2.10",command="/usr/local/bin/cooperpear-guard",cert-authority,principals="` + account + `" ` + key + "\n"
+	one := Options{From: "192.0.2.10", Key: key, Account: account}
+	if got, err := one.keyLines(); err != nil || got != want {
+		t.Fatalf("%q %v", got, err)
+	}
+	two := Options{From: "192.0.2.10", Key: key, Key2: key, Account: account}
+	if got, err := two.keyLines(); err != nil || got != want+want {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, bad := range []string{account + "A", account[1:], strings.ToLower(account), account[1:] + "*", account[1:] + ",", account[1:] + `"`, account[1:] + " ",
+		account + "\n", account + `",command="/bin/sh`, account[1:] + "!", " "} {
+		o := Options{From: "192.0.2.10", Key: key, Account: bad}
+		if got, err := o.keyLines(); err == nil {
+			t.Errorf("%q: accepted as %q", bad, got)
+		}
+	}
+	for name, o := range map[string]Options{
+		"two plain keys":  {From: "192.0.2.10", Key: key, Key2: key},
+		"bad second key":  {From: "192.0.2.10", Key: key, Key2: "ssh-rsa AAAA", Account: account},
+		"account, no key": {From: "192.0.2.10", Account: account},
+	} {
+		if got, err := o.keyLines(); err == nil {
+			t.Errorf("%s: accepted as %q", name, got)
+		}
 	}
 }
 
@@ -143,6 +172,23 @@ func TestAddAction(t *testing.T) {
 	add.TimeoutSeconds = 0
 	if same, err := addAction(got, add); err != nil || string(same) != string(got) {
 		t.Errorf("rewrote the policy for nothing: %s %v", same, err)
+	}
+	// It can be told to always ask later, but not to stop.
+	add.AlwaysAsk = true
+	marked, err := addAction(got, add)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := guard.ParsePolicy(marked); err != nil || len(p.Actions) != 2 || !p.Actions[1].AlwaysAsk || p.Actions[0].AlwaysAsk {
+		t.Errorf("%+v %v", p, err)
+	}
+	add.AlwaysAsk = false
+	if _, err := addAction(marked, add); err == nil {
+		t.Error("took the mark off")
+	}
+	add.AlwaysAsk, add.Sudo = true, false
+	if _, err := addAction(got, add); err == nil {
+		t.Error("changed more than the mark")
 	}
 	for name, change := range map[string]func(*guard.Action){
 		"a name in use":        func(a *guard.Action) { a.Name = "old" },

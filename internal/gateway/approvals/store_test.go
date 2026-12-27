@@ -27,7 +27,7 @@ func newStore() (*Store, *time.Time) {
 
 func ask(t *testing.T, s *Store, r Request) string {
 	t.Helper()
-	it, err := s.Ask(r, "")
+	it, err := s.Ask(r, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +117,16 @@ func TestExpiry(t *testing.T) {
 	if _, err := s.Use(id, base); !errors.Is(err, ErrExpired) {
 		t.Fatalf("used after it expired: %v", err)
 	}
+	// Answered at the last moment, it still lasts as long as any other.
+	last := ask(t, s, base)
+	*now = now.Add(waitFor - time.Second)
+	if _, err := s.Decide(last, "x", true, logged); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(useWithin - time.Second)
+	if _, err := s.Use(last, base); err != nil {
+		t.Fatalf("a late answer was lost: %v", err)
+	}
 	*now = now.Add(2 * time.Hour)
 	if len(s.List()) != 0 {
 		t.Fatal("old items were kept")
@@ -150,7 +160,7 @@ func TestFlood(t *testing.T) {
 	}
 	r := base
 	r.Command = "one more"
-	if _, err := s.Ask(r, ""); !errors.Is(err, ErrTooMany) {
+	if _, err := s.Ask(r, "", false); !errors.Is(err, ErrTooMany) {
 		t.Fatal(err)
 	}
 }

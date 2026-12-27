@@ -3,7 +3,11 @@
 // Package deploy holds the system files the gateway's installer writes.
 package deploy
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"cooperpear/internal/lf"
+)
 
 // The files, as they go on the server.
 var (
@@ -12,3 +16,5 @@ var (
 	//go:embed logrotate.conf
 	Logrotate string
 )
+
+func init() { lf.Fix(&Service, &Logrotate) }

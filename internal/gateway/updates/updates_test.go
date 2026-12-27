@@ -4,13 +4,17 @@ package updates
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"cooperpear/internal/siteguard"
 	"cooperpear/internal/version"
 )
 
@@ -115,6 +119,40 @@ func TestCheck(t *testing.T) {
 		if err := redirects(r, nil); (err == nil) != ok {
 			t.Errorf("%s: %v", address, err)
 		}
+	}
+}
+
+func TestSiteList(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, _ := version.Parse("v0.4.0")
+	safe, _ := version.Parse("v0.3.0")
+	sum := strings.Repeat("ab", 32)
+	l := &siteguard.List{Version: latest, Safe: safe, Day: time.Now(), AMD64: sum, ARM64: sum}
+	sealed := siteguard.Seal(l.Text(), ed25519.Sign(private, []byte(l.Text())))
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(sealed) }))
+	defer s.Close()
+	c := checker(t, "dev", "")
+	c.url, c.client, c.Site = s.URL, s.Client(), &Site{Guide: "https://example.com/help", Keys: base64.StdEncoding.EncodeToString(public)}
+	if err := c.check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := c.Guard("web-1", "v0.2.0"); n == nil || !n.Urgent || n.Command != guardCommand {
+		t.Error(n)
+	}
+	if n := c.Guard("web-1", ""); n == nil || !strings.Contains(n.Text, "https://example.com/help") {
+		t.Error(n)
+	}
+	// A list that isn't signed by us changes nothing.
+	sealed = siteguard.Seal(strings.Replace(l.Text(), "v0.4.0", "v0.5.0", 1), ed25519.Sign(private, []byte(l.Text())))
+	if err := c.check(context.Background()); err == nil || c.latest().Latest != latest {
+		t.Error(err, c.latest())
+	}
+	c.Site.Keys = ""
+	if err := c.check(context.Background()); err == nil {
+		t.Error("it went on without a key")
 	}
 }
 

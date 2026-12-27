@@ -9,7 +9,16 @@
 {{else if eq . "close"}}<path d="m6 6 12 12M18 6 6 18"/>
 {{else if eq . "plus"}}<path d="M12 5v14M5 12h14"/>
 {{else if eq . "out"}}<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>
-{{else if eq . "next"}}<path d="m9 6 6 6-6 6"/>{{end}}</svg>{{end}}{{end}}
+{{else if eq . "next"}}<path d="m9 6 6 6-6 6"/>
+{{else if eq . "back"}}<path d="M19 12H5M11 6l-6 6 6 6"/>
+{{else if eq . "copy"}}<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15a2 2 0 0 1-1-1.7V6a2 2 0 0 1 2-2h7.3A2 2 0 0 1 15 5"/>
+{{else if eq . "done"}}<path d="m5 13 4.5 4.5L19 7"/>{{end}}</svg>{{end}}{{end}}
+
+{{define "back"}}<a class="back" href="{{.Href}}">{{template "icon" "back"}}{{.Text}}</a>{{end}}
+
+{{/* A "copier" goes after a pre, inside a "copy" box. copy.js shows it. */}}
+{{define "copier"}}<button type="button" hidden aria-label="Copy" title="Copy">{{template "icon" "copy"}}{{template "icon" "done"}}</button><span class="said" role="status"></span>{{end}}
+{{define "copy"}}<div class="copy"><pre>{{.}}</pre>{{template "copier"}}</div>{{end}}
 
 {{define "entry"}}<a href="{{.Href}}" aria-current="{{if .Here}}page{{else}}false{{end}}">{{template "icon" .Icon}}<span>{{.Text}}</span></a>{{end}}
 

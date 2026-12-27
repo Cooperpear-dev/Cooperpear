@@ -36,12 +36,14 @@ Every request has these fields:
 
 | Field | Meaning |
 | --- | --- |
-| `v` | Protocol version, now 1. |
+| `v` | Protocol version, 1 or 2. The reply uses the same one. |
 | `id` | Request ID chosen by the gateway. 1 to 64 letters, digits, `_` or `-`. Make it random. Both audit logs record it, so use it to match them. |
 | `actor` | The signed-in email. Printable ASCII, no spaces, up to 254 bytes. The guard records it and cannot check it. |
 | `op` | The operation. |
 
 Version 1 is frozen. A test fails if a field, operation or error code is added to it. [UPDATES.md](UPDATES.md#how-to-change-what-they-say-to-each-other) says how to add one.
+
+Version 2 adds two fields. `always_ask`, on an action in `info`, says that the server runs it only with an approval. `approved`, on `run_action` or `start_job` with an action, says that the owner approved this one run. The guard refuses a marked action without it, in either version. It can't check the claim, so this stops a mistake or a setting on the gateway, not a hacked gateway. The gateway asks for `info` in version 1 first, then in version 2 if the guard is v0.1.0 or newer.
 
 A field that does not belong to the operation is refused. So is an unknown, repeated or wrongly cased field.
 
@@ -82,9 +84,9 @@ The mode is the most the gateway may do here. The owner can choose less on the g
 
 `sudo cooperpear-guard allow -folder PATH -log UNIT` adds a folder or a log to the policy, with the same checks as a policy written by hand. It rewrites the file with every default filled in. The gateway can only show this command to the owner. A yes on the gateway never opens a folder, because a hacked gateway could then open them too.
 
-`sudo cooperpear-guard allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] -- PROGRAM ARGUMENT...` adds one action. A web page can write this command for the owner to paste, but the page can't run it. The server shows the program and each argument in quotes, says whether it runs as root, and waits for a yes. So if a hacked page writes a harmful command, that line is the owner's chance to notice. The arguments are stored as a list and never pass through a shell. It refuses an action on a `read-only` server, a program that others can change, characters that can't be shown safely, and a name that is already used for something else.
+`sudo cooperpear-guard allow -action NAME -title 'TITLE' [-sudo] [-timeout SECONDS] [-always-ask] -- PROGRAM ARGUMENT...` adds one action. A web page can write this command for the owner to paste, but the page can't run it. The server shows the program and each argument in quotes, says whether it runs as root, and waits for a yes. So if a hacked page writes a harmful command, that line is the owner's chance to notice. The arguments are stored as a list and never pass through a shell. It refuses an action on a `read-only` server, a program that others can change, characters that can't be shown safely, and a name that is already used for something else.
 
-The policy is `/etc/cooperpear/guard.json`. Unknown fields are refused. `test/guard-ssh/policy.json` is a full example. An action that can take over 45 seconds must be started as a job.
+The policy is `/etc/cooperpear/guard.json`. Unknown fields are refused. `test/guard-ssh/policy.json` is a full example. An action that can take over 45 seconds must be started as a job. Put `"always_ask": true` on one that must never run without an approval, such as a deploy. Run the same `allow` command again with `-always-ask` to add it later. Guards before v0.1.0 refuse a policy that has it, so update the guard first.
 
 There is no approval field. Approvals happen on the gateway. The guard cannot tell a real approval from one made up by a hacked gateway, so a field here would promise too much. See [GATEWAY.md](GATEWAY.md#approvals).
 

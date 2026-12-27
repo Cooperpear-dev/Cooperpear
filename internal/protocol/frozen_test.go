@@ -44,6 +44,14 @@ func TestVersion1IsFrozen(t *testing.T) {
 	for _, c := range []Code{CodeBadRequest, CodeDenied, CodeLocked, CodeRateLimited, CodeNotFound, CodeBusy, CodeInternal} {
 		got = append(got, "code "+string(c))
 	}
+	// What version 2 added. A guard never uses these when it answers version 1.
+	for _, added := range []string{"request.approved bool", "reply.info.actions[].always_ask bool"} {
+		i := slices.Index(got, added)
+		if i < 0 {
+			t.Fatalf("gone or changed: %s", added)
+		}
+		got = slices.Delete(got, i, i+1)
+	}
 	frozen := strings.Split(strings.TrimSpace(string(want)), "\n")
 	for _, g := range got {
 		if !slices.Contains(frozen, g) {
